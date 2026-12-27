@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B0C0F">
+<title>SnowDrop</title>
+<style>
+  :root {
+    --bg: #0B0C0F;
+    --surface: #111318;
+    --surface-2: #171A22;
+    --line: #232732;
+    --line-strong: #323847;
+    --ink: #F2F6FC;
+    --muted: #8C96A8;
+    --dim: #5A6475;
+    /* Glacial Snow-Blue palette (NOT water cyan) */
+    --frost: #A7CCF5;
+    --frost-hi: #DCEBFF;
+    --frost-deep: #6B9FD8;
+    --frost-tint: rgba(167, 204, 245, 0.08);
+    --ok: #34D399;
+    --ok-tint: rgba(52, 211, 153, 0.10);
+    --warn: #FBBF24;
+    --warn-tint: rgba(251, 191, 36, 0.10);
+    --err: #F87171;
+    --err-tint: rgba(248, 113, 113, 0.10);
+    --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background:
+      radial-gradient(640px 260px at 50% -60px, rgba(167, 204, 245, 0.09), transparent 72%),
+      var(--bg);
+    color: var(--ink);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+    padding-bottom: calc(28px + env(safe-area-inset-bottom));
+  }
+
+  .wrap { max-width: 780px; margin: 0 auto; padding: 0 18px; }
+
+  /* Top Hardware Bar */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; padding: 18px 0 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand svg { width: 26px; height: 26px; flex-shrink: 0; }
+  .brand-name {
+    font-size: 18px; font-weight: 700; letter-spacing: -0.02em;
+    background: linear-gradient(180deg, #FFFFFF 15%, var(--frost) 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .ver {
+    font: 11px/1 var(--mono); color: var(--dim);
+    border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px;
+  }
+  .telemetry {
+    display: flex; align-items: center; gap: 12px;
+    font: 12px/1 var(--mono); color: var(--muted);
+  }
+  .telemetry .dot {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--ok);
+    display: inline-block; margin-right: 6px;
+  }
+  .telemetry b { color: var(--ink); font-weight: 500; }
+  .telemetry .sep { color: var(--line-strong); }
+
+  /* Editorial Navigation Rail with Snow-White -> Ice-Blue Gradient Labels */
+  nav {
+    display: flex; gap: 6px; border-bottom: 1px solid var(--line);
+    margin-bottom: 20px; overflow-x: auto;
+  }
+  nav button {
+    position: relative; flex: 1; min-width: 0;
+    padding: 13px 8px 12px; border: none; background: transparent;
+    cursor: pointer; font-size: 13.5px; font-weight: 600;
+    letter-spacing: 0.01em; white-space: nowrap;
+    opacity: 0.56; transition: opacity 0.16s ease;
+  }
+  nav button span {
+    background: linear-gradient(180deg, #FFFFFF 22%, #9EC5F2 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  nav button:hover { opacity: 0.85; }
+  nav button.active { opacity: 1; }
+  nav button.active::after {
+    content: ""; position: absolute; left: 10%; right: 10%; bottom: -1px;
+    height: 2px; border-radius: 2px 2px 0 0;
+    background: linear-gradient(90deg, var(--frost-deep), var(--frost-hi), var(--frost-deep));
+  }
+
+  /* Panels */
+  .tab { display: none; }
+  .tab.active { display: block; }
+
+  .panel {
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: 8px; padding: 18px; margin-bottom: 16px;
+  }
+  .panel-head {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: 10px; margin-bottom: 14px;
+  }
+  .panel-head h2 {
+    font-size: 13px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.08em; color: var(--muted);
+  }
+  .panel-head .meta { font: 11.5px/1 var(--mono); color: var(--dim); }
+
+  /* Dropzone */
+  .dropzone {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 8px; padding: 30px 16px; text-align: center; cursor: pointer;
+    background: var(--surface-2); border: 1px dashed var(--line-strong);
+    border-radius: 6px; transition: border-color 0.15s, background 0.15s;
+  }
+  .dropzone:hover, .dropzone.over {
+    border-color: var(--frost); background: var(--frost-tint);
+  }
+  .dropzone .dz-title { font-size: 14px; font-weight: 500; color: var(--ink); }
+  .dropzone .dz-sub { font: 11.5px/1.4 var(--mono); color: var(--dim); }
+
+  /* Controls */
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .check-row {
+    display: flex; align-items: center; gap: 9px; margin-top: 12px;
+    font-size: 12.5px; color: var(--muted); cursor: pointer;
+  }
+  .check-row input { accent-color: var(--frost); width: 14px; height: 14px; }
+
+  input[type=text], input[type=url] {
+    width: 100%; padding: 9px 11px; font: 13.5px/1.3 var(--mono);
+    background: var(--bg); color: var(--ink);
+    border: 1px solid var(--line-strong); border-radius: 6px;
+  }
+  input:focus { outline: none; border-color: var(--frost); }
+
+  .btn {
+    padding: 8px 13px; border-radius: 6px; border: 1px solid var(--frost);
+    background: var(--frost); color: #0B1220; font-size: 13px; font-weight: 600;
+    cursor: pointer; transition: opacity 0.15s;
+  }
+  .btn:hover { opacity: 0.9; }
+  .btn:disabled { opacity: 0.4; cursor: default; }
+  .btn.ghost {
+    background: transparent; color: var(--ink); border-color: var(--line-strong);
+  }
+  .btn.ghost:hover { border-color: var(--frost); color: var(--frost-hi); }
+  .btn.danger {
+    background: transparent; color: var(--err); border-color: rgba(248,113,113,0.35);
+    padding: 5px 10px; font-size: 12px;
+  }
+  .btn.sm { padding: 5px 10px; font-size: 12px; }
+
+  /* Progress */
+  .progress {
+    height: 5px; background: var(--bg); border-radius: 3px;
+    overflow: hidden; margin-top: 12px; display: none;
+  }
+  .progress .bar {
+    height: 100%; width: 0;
+    background: linear-gradient(90deg, var(--frost-deep), var(--frost-hi));
+    transition: width 0.12s linear;
+  }
+  .status-box {
+    margin-top: 10px; font-size: 12.5px; color: var(--muted);
+    min-height: 18px;
+  }
+  .status-box.ok { color: var(--ok); }
+  .status-box.err { color: var(--err); }
+
+  /* Clean Hairline Lists */
+  .list { list-style: none; }
+  .list-item {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; padding: 12px 0; border-top: 1px solid var(--line);
+  }
+  .list-item:first-child { border-top: none; padding-top: 2px; }
+  .item-title { font-size: 14px; font-weight: 600; color: var(--ink); }
+  .item-sub { font: 12px/1.4 var(--mono); color: var(--dim); margin-top: 2px; }
+
+  /* Badges */
+  .badge {
+    display: inline-block; font: 10.5px/1 var(--mono); font-weight: 600;
+    padding: 3px 7px; border-radius: 4px; letter-spacing: 0.04em;
+    vertical-align: middle; margin-left: 6px;
+  }
+  .badge.ok { color: var(--ok); background: var(--ok-tint); border: 1px solid rgba(52,211,153,0.28); }
+  .badge.warn { color: var(--warn); background: var(--warn-tint); border: 1px solid rgba(251,191,36,0.28); }
+  .badge.muted { color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); }
+
+  /* Catalog Cards */
+  .cat-item { padding: 14px 0; border-top: 1px solid var(--line); }
+  .cat-item:first-child { border-top: none; padding-top: 2px; }
+  .cat-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+  .cat-desc { font-size: 12.5px; color: var(--muted); margin: 5px 0 10px; }
+  .ver-list {
+    margin-top: 10px; padding: 10px 12px; background: var(--bg);
+    border: 1px solid var(--line); border-radius: 6px; display: none;
+  }
+  .ver-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 12.5px;
+  }
+  .ver-row:first-child { border-top: none; padding-top: 0; }
+  .ver-row:last-child { padding-bottom: 0; }
+
+  /* Quick Folder Chips */
+  .chips { display: flex; gap: 6px; margin: 10px 0 12px; flex-wrap: wrap; }
+  .chip {
+    font: 12px/1 var(--mono); padding: 6px 10px; border-radius: 4px;
+    background: var(--surface-2); border: 1px solid var(--line);
+    color: var(--muted); cursor: pointer;
+  }
+  .chip:hover { border-color: var(--frost); color: var(--ink); }
+
+  /* Theme Selector Cards */
+  .theme-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .theme-opt {
+    padding: 12px; border-radius: 6px; border: 1px solid var(--line-strong);
+    background: var(--surface-2); cursor: pointer; text-align: left; color: var(--ink);
+  }
+  .theme-opt.active { border-color: var(--frost); background: var(--frost-tint); }
+  .swatch { display: inline-flex; gap: 4px; margin-bottom: 8px; }
+  .swatch i { width: 12px; height: 12px; border-radius: 50%; display: block; border: 1px solid rgba(255,255,255,0.18); }
+
+  a.link { color: var(--frost); text-decoration: none; font-size: 12.5px; }
+  a.link:hover { text-decoration: underline; }
+
+  /* 5-Digit PIN Lock Overlay */
+  #pin-overlay {
+    position: fixed; inset: 0; z-index: 50;
+    background: rgba(11, 12, 15, 0.88);
+    backdrop-filter: blur(8px);
+    display: none; align-items: center; justify-content: center; padding: 20px;
+  }
+  #pin-overlay.open { display: flex; }
+  .pin-card {
+    width: 100%; max-width: 340px; background: var(--surface);
+    border: 1px solid var(--line-strong); border-radius: 10px; padding: 24px 20px;
+    text-align: center;
+  }
+  .pin-card h3 { font-size: 16px; margin-bottom: 6px; }
+  .pin-card p { font-size: 12.5px; color: var(--muted); margin-bottom: 18px; }
+  .pin-digits { display: flex; justify-content: center; gap: 8px; margin-bottom: 16px; }
+  .pin-digits input {
+    width: 44px; height: 52px; text-align: center; font: 22px/1 var(--mono);
+    font-weight: 700; color: var(--frost-hi); background: var(--bg);
+    border: 1px solid var(--line-strong); border-radius: 6px; padding: 0;
+  }
+  .pin-digits input:focus { border-color: var(--frost); }
+
+  @media (max-width: 540px) {
+    header { flex-direction: column; align-items: flex-start; gap: 8px; }
+    .telemetry { font-size: 11px; }
+    .theme-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 36 36" fill="none" aria-hidden="true">
+        <path d="M18 3.5C18 3.5 8 15.6 8 22.5C8 28 12.5 32.5 18 32.5C23.5 32.5 28 28 28 22.5C28 15.6 18 3.5 18 3.5Z" stroke="#A7CCF5" stroke-width="1.8" fill="rgba(167,204,245,0.12)"/>
+        <path d="M18 15V29M12 18.5L24 25.5M24 18.5L12 25.5" stroke="#F2F6FC" stroke-width="1.5" stroke-linecap="round"/>
+        <circle cx="18" cy="22" r="2" fill="#DCEBFF"/>
+      </svg>
+      <span class="brand-name">SnowDrop</span>
+      <span class="ver" id="hdr-ver">v0.1.0</span>
+    </div>
+    <div class="telemetry">
+      <span><i class="dot"></i><b id="hdr-ip">connecting</b></span>
+      <span class="sep">/</span>
+      <span id="hdr-sd">-- GB free</span>
+      <span class="sep">/</span>
+      <span id="hdr-bat">--%</span>
+    </div>
+  </header>
+
+  <nav role="tablist">
+    <button class="active" data-tab="install"><span>Install Applet</span></button>
+    <button data-tab="catalog"><span>Catalog</span></button>
+    <button data-tab="files"><span>Files</span></button>
+    <button data-tab="settings"><span>Settings</span></button>
+  </nav>
+
+  <!-- TAB 1: INSTALL APPLET -->
+  <section id="tab-install" class="tab active">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Install Package</h2>
+        <span class="meta">ZIP · DEFLATE · ANTI ZIP-SLIP</span>
+      </div>
+      <div class="dropzone" id="zip-drop">
+        <div class="dz-title">Choose a .zip applet or drop it here</div>
+        <div class="dz-sub">Validated in staging before moving to microSD/apps/ &middot; New apps: tap app.json once in Disc File Browser</div>
+        <input type="file" id="zip-input" accept=".zip" hidden>
+      </div>
+      <label class="check-row">
+        <input type="checkbox" id="zip-exp">
+        <span>Experimental: auto-register in third_party_apps.json (saves .bak first)</span>
+      </label>
+      <div class="progress" id="zip-prog"><div class="bar" id="zip-bar"></div></div>
+      <div class="status-box" id="zip-status"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Installed on Disc</h2>
+        <button class="btn ghost sm" id="btn-refresh-apps">Refresh</button>
+      </div>
+      <ul class="list" id="apps-list"><li class="item-sub">Loading...</li></ul>
+    </div>
+  </section>
+
+  <!-- TAB 2: CATALOG -->
+  <section id="tab-catalog" class="tab">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Verified Catalog</h2>
+        <span class="meta">PINNED TO AUDITED TAGS</span>
+      </div>
+      <div id="catalog-list"><div class="item-sub">Loading catalog...</div></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Custom Release URL</h2>
+        <span class="badge warn">COMMUNITY / UNVERIFIED</span>
+      </div>
+      <div class="row">
+        <input type="url" id="custom-url" placeholder="https://github.com/owner/repo/releases/download/v1.0/app.zip" style="flex:1">
+        <button class="btn" id="btn-custom-install">Fetch &amp; Install</button>
+      </div>
+      <div class="status-box" id="cat-status"></div>
+    </div>
+
+    <div class="panel" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+      <div>
+        <div style="font-weight:600;font-size:13.5px;">Built a Snowsky Disc app?</div>
+        <div class="item-sub" style="margin-top:3px;">Every .zip already works without approval. Want it in the built-in Catalog?</div>
+      </div>
+      <a class="btn ghost sm" target="_blank" rel="noopener" href="https://github.com/NightEXP34/SnowDrop/issues/new?template=submit-app.yml">Share Your App &rarr;</a>
+    </div>
+  </section>
+
+  <!-- TAB 3: FILES -->
+  <section id="tab-files" class="tab">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>File Drop</h2>
+        <span class="meta">ATOMIC .PART + FSYNC</span>
+      </div>
+      <div class="row">
+        <input type="text" id="file-dir" value="music" placeholder="music" style="flex:1">
+        <button class="btn ghost" id="btn-browse">Open</button>
+      </div>
+      <div class="chips">
+        <button class="chip" data-dir="music">music</button>
+        <button class="chip" data-dir="apps">apps</button>
+        <button class="chip" data-dir="themes">themes</button>
+      </div>
+      <div class="dropzone" id="file-drop">
+        <div class="dz-title">Drop audio or general files here</div>
+        <div class="dz-sub">Supports multi-file batch upload directly to microSD</div>
+        <input type="file" id="file-input" multiple hidden>
+      </div>
+      <div class="progress" id="file-prog"><div class="bar" id="file-bar"></div></div>
+      <div class="status-box" id="file-status"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Directory Contents</h2>
+        <span class="meta" id="dir-label">/music</span>
+      </div>
+      <ul class="list" id="files-list"><li class="item-sub">Loading...</li></ul>
+    </div>
+  </section>
+
+  <!-- TAB 4: SETTINGS -->
+  <section id="tab-settings" class="tab">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Disc Screen Theme</h2>
+        <span class="meta">SAVED TO .SNOWDROP.CONF</span>
+      </div>
+      <div class="theme-grid">
+        <button class="theme-opt" id="th-glacier" data-theme="glacier">
+          <div class="swatch"><i style="background:#0B0C0F"></i><i style="background:#A7CCF5"></i><i style="background:#34D399"></i></div>
+          <div style="font-weight:600">Glacier (Default)</div>
+          <div class="item-sub">Minimal dark graphite &amp; snow-blue</div>
+        </button>
+        <button class="theme-opt" id="th-joy" data-theme="joy">
+          <div class="swatch"><i style="background:#FFFBF4"></i><i style="background:#FF5E3A"></i><i style="background:#0D9488"></i></div>
+          <div style="font-weight:600">Joy Sunrise</div>
+          <div class="item-sub">Warm cream, coral &amp; mint accents</div>
+        </button>
+      </div>
+      <label class="check-row">
+        <input type="checkbox" id="set-exp">
+        <span>Default to experimental auto-register (.bak backup)</span>
+      </label>
+      <div class="status-box" id="set-status"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Self-Update SnowDrop</h2>
+        <span class="meta" id="upd-repo">NightEXP34/SnowDrop</span>
+      </div>
+      <div class="row" style="margin-bottom:10px;">
+        <button class="btn" id="btn-check-upd">Check GitHub Release</button>
+        <button class="btn ghost" id="btn-local-upd">Install Local .zip</button>
+        <input type="file" id="upd-input" accept=".zip" hidden>
+      </div>
+      <div class="status-box" id="upd-status">Current version: v0.1.0 (previous binary backed up to snowdrop.prev)</div>
+    </div>
+  </section>
+</div>
+
+<!-- 5-Digit PIN Modal -->
+<div id="pin-overlay" role="dialog" aria-modal="true">
+  <div class="pin-card">
+    <h3>Enter 5-Digit Disc PIN</h3>
+    <p>Shown on your Snowsky Disc screen under the QR code.</p>
+    <div class="pin-digits" id="pin-boxes">
+      <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 1">
+      <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 2">
+      <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 3">
+      <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 4">
+      <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 5">
+    </div>
+    <button class="btn" id="btn-pin-ok" style="width:100%">Unlock Session</button>
+    <div class="status-box err" id="pin-err"></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+let sessionPin = sessionStorage.getItem("sd_pin") || "";
+let pinResolve = null;
+
+function fmtBytes(b) {
+  if (b >= 1073741824) return (b / 1073741824).toFixed(1) + " GB";
+  if (b >= 1048576) return (b / 1048576).toFixed(1) + " MB";
+  if (b >= 1024) return Math.round(b / 1024) + " KB";
+  return b + " B";
+}
+
+function setStatus(id, msg, cls) {
+  const el = $(id);
+  el.className = "status-box" + (cls ? " " + cls : "");
+  el.innerHTML = msg;
+}
+
+function esc(s) {
+  return String(s || "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+/* 5-Digit PIN Prompt */
+const pinInputs = $$("#pin-boxes input");
+pinInputs.forEach((inp, idx) => {
+  inp.addEventListener("input", () => {
+    inp.value = inp.value.replace(/\D/g, "").slice(0, 1);
+    if (inp.value && idx < 4) pinInputs[idx + 1].focus();
+    if (pinInputs.every(i => i.value.length === 1)) submitPin();
+  });
+  inp.addEventListener("keydown", e => {
+    if (e.key === "Backspace" && !inp.value && idx > 0) pinInputs[idx - 1].focus();
+  });
+  inp.addEventListener("paste", e => {
+    const txt = (e.clipboardData.getData("text") || "").replace(/\D/g, "").slice(0, 5);
+    if (txt.length) {
+      e.preventDefault();
+      txt.split("").forEach((ch, i) => { if (pinInputs[i]) pinInputs[i].value = ch; });
+      if (txt.length === 5) submitPin();
+    }
+  });
+});
+
+function askPin() {
+  return new Promise(resolve => {
+    pinResolve = resolve;
+    pinInputs.forEach(i => i.value = "");
+    $("#pin-err").textContent = "";
+    $("#pin-overlay").classList.add("open");
+    pinInputs[0].focus();
+  });
+}
+
+async function submitPin() {
+  const code = pinInputs.map(i => i.value).join("");
+  if (code.length !== 5) { $("#pin-err").textContent = "Enter all 5 digits."; return; }
+  const r = await fetch("/api/auth", { method: "POST", body: JSON.stringify({ pin: code }) });
+  if (r.ok) {
+    sessionPin = code;
+    sessionStorage.setItem("sd_pin", code);
+    $("#pin-overlay").classList.remove("open");
+    if (pinResolve) { const fn = pinResolve; pinResolve = null; fn(code); }
+  } else {
+    $("#pin-err").textContent = "Incorrect PIN. Check your Disc screen.";
+    pinInputs.forEach(i => i.value = "");
+    pinInputs[0].focus();
+  }
+}
+$("#btn-pin-ok").onclick = submitPin;
+
+async function authedFetch(url, opts = {}) {
+  const send = () => fetch(url, {
+    ...opts,
+    headers: { ...(opts.headers || {}), ...(sessionPin ? { "X-SnowDrop-Pin": sessionPin } : {}) }
+  });
+  let r = await send();
+  if (r.status === 401) {
+    await askPin();
+    r = await send();
+  }
+  return r;
+}
+
+function uploadWithProgress(url, blob, progSel, barSel) {
+  return new Promise(async (resolve, reject) => {
+    if (!sessionPin) await askPin();
+    const run = () => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", url);
+      if (sessionPin) xhr.setRequestHeader("X-SnowDrop-Pin", sessionPin);
+      $(progSel).style.display = "block";
+      $(barSel).style.width = "0%";
+      xhr.upload.onprogress = e => {
+        if (e.lengthComputable) $(barSel).style.width = Math.round(e.loaded * 100 / e.total) + "%";
+      };
+      xhr.onload = async () => {
+        if (xhr.status === 401) { await askPin(); run(); return; }
+        resolve({ status: xhr.status, text: xhr.responseText });
+      };
+      xhr.onerror = () => reject(new Error("Network error"));
+      xhr.send(blob);
+    };
+    run();
+  });
+}
+
+/* Tabs */
+$$("nav button").forEach(btn => {
+  btn.onclick = () => {
+    $$("nav button").forEach(b => b.classList.remove("active"));
+    $$(".tab").forEach(t => t.classList.remove("active"));
+    btn.classList.add("active");
+    $("#tab-" + btn.dataset.tab).classList.add("active");
+    if (btn.dataset.tab === "catalog") loadCatalog();
+    if (btn.dataset.tab === "files") loadFiles();
+    if (btn.dataset.tab === "settings") loadSettings();
+  };
+});
+
+async function refreshStatus() {
+  try {
+    const d = await (await fetch("/api/status")).json();
+    $("#hdr-ip").textContent = d.ip + ":" + d.port;
+    $("#hdr-sd").textContent = fmtBytes(d.sd_free) + " free";
+    $("#hdr-bat").textContent = d.battery_pct + "%";
+    if (d.version) $("#hdr-ver").textContent = "v" + d.version;
+  } catch (_) {}
+}
+
+async function loadApps() {
+  try {
+    const apps = await (await fetch("/api/apps")).json();
+    const ul = $("#apps-list");
+    if (!apps.length) { ul.innerHTML = '<li class="item-sub">No applets installed in apps/ yet.</li>'; return; }
+    ul.innerHTML = apps.map(a => {
+      const isSelf = String(a.folder || "").toLowerCase() === "snowdrop";
+      return `
+      <li class="list-item">
+        <div>
+          <div class="item-title">${esc(a.name || a.folder)}</div>
+          <div class="item-sub">apps/${esc(a.folder)} &middot; ${esc(a.executable)}</div>
+        </div>
+        ${isSelf ? '<span class="meta">Protected</span>' : `<button class="btn danger" data-del="${esc(a.folder)}">Remove</button>`}
+      </li>`;
+    }).join("");
+    ul.querySelectorAll("[data-del]").forEach(b => {
+      b.onclick = async () => {
+        if (!confirm("Remove " + b.dataset.del + " from microSD?")) return;
+        const r = await authedFetch("/api/apps?name=" + encodeURIComponent(b.dataset.del), { method: "DELETE" });
+        if (r.ok) { loadApps(); refreshStatus(); }
+      };
+    });
+  } catch (_) { $("#apps-list").innerHTML = '<li class="item-sub">Unable to load apps.</li>'; }
+}
+
+async function installZipBlob(blob, filename, statusSel, progSel, barSel) {
+  const exp = $("#zip-exp").checked ? "1" : "0";
+  setStatus(statusSel, "Uploading " + esc(filename) + "...", "");
+  try {
+    const res = await uploadWithProgress("/api/install-zip?name=" + encodeURIComponent(filename) + "&exp=" + exp, blob, progSel, barSel);
+    const j = JSON.parse(res.text || "{}");
+    if (res.status === 200 && j.ok) {
+      const shareUrl = "https://github.com/NightEXP34/SnowDrop/issues/new?template=submit-app.yml&title=" +
+        encodeURIComponent("Community App: " + (j.app_name || filename));
+      const nextHint = j.folder_name ? ` — New app? Open File Browser &rarr; apps/${esc(j.folder_name)}/app.json once.` : "";
+      setStatus(statusSel,
+        esc(j.message) + nextHint + ' &middot; <a class="link" target="_blank" rel="noopener" href="' + shareUrl + '">Share to Catalog &rarr;</a>',
+        "ok");
+      loadApps(); refreshStatus();
+    } else {
+      setStatus(statusSel, esc(j.message || j.error || "Install failed (" + res.status + ")"), "err");
+    }
+  } catch (e) { setStatus(statusSel, esc(e.message), "err"); }
+}
+
+/* Zip Dropzone */
+const zipDrop = $("#zip-drop"), zipInp = $("#zip-input");
+zipDrop.onclick = () => zipInp.click();
+zipDrop.ondragover = e => { e.preventDefault(); zipDrop.classList.add("over"); };
+zipDrop.ondragleave = () => zipDrop.classList.remove("over");
+zipDrop.ondrop = e => {
+  e.preventDefault(); zipDrop.classList.remove("over");
+  if (e.dataTransfer.files[0]) installZipBlob(e.dataTransfer.files[0], e.dataTransfer.files[0].name, "#zip-status", "#zip-prog", "#zip-bar");
+};
+zipInp.onchange = () => {
+  if (zipInp.files[0]) installZipBlob(zipInp.files[0], zipInp.files[0].name, "#zip-status", "#zip-prog", "#zip-bar");
+  zipInp.value = "";
+};
+$("#btn-refresh-apps").onclick = loadApps;
+
+/* Catalog + Multi-Version Picker */
+async function loadCatalog() {
+  const box = $("#catalog-list");
+  try {
+    const list = await (await fetch("/api/catalog")).json();
+    box.innerHTML = list.map((it, idx) => `
+      <div class="cat-item">
+        <div class="cat-top">
+          <div>
+            <span class="item-title">${esc(it.name)}</span>
+            <span class="badge ok">VERIFIED ${esc(it.verified_tag || "")}</span>
+            <div class="item-sub">by ${esc(it.author)} &middot; ${esc(it.verified_commit || "")}</div>
+          </div>
+          <div class="row">
+            ${it.repo_slug ? `<button class="btn sm" data-inst-ver="${idx}">Install Verified</button>` : ""}
+            ${it.repo_slug ? `<button class="btn ghost sm" data-vers="${idx}">Versions</button>` : ""}
+          </div>
+        </div>
+        <div class="cat-desc">${esc(it.audit_note || it.description || "")}</div>
+        <div class="ver-list" id="vers-${idx}"></div>
+      </div>`).join("");
+
+    box.querySelectorAll("[data-inst-ver]").forEach(b => {
+      b.onclick = async () => {
+        const it = list[Number(b.dataset.instVer)];
+        setStatus("#cat-status", "Fetching verified release " + esc(it.verified_tag) + "...", "");
+        try {
+          const rel = await (await fetch(`https://api.github.com/repos/${it.repo_slug}/releases/tags/${encodeURIComponent(it.verified_tag)}`)).json();
+          const asset = (rel.assets || []).find(a => a.name.endsWith(".zip"));
+          if (!asset) throw new Error("No .zip asset in " + it.verified_tag);
+          const blob = await (await fetch(asset.browser_download_url)).blob();
+          await installZipBlob(blob, asset.name, "#cat-status", "#zip-prog", "#zip-bar");
+        } catch (e) { setStatus("#cat-status", esc(e.message), "err"); }
+      };
+    });
+
+    box.querySelectorAll("[data-vers]").forEach(b => {
+      b.onclick = async () => {
+        const idx = Number(b.dataset.vers), it = list[idx], vl = $("#vers-" + idx);
+        if (vl.style.display === "block") { vl.style.display = "none"; return; }
+        vl.style.display = "block";
+        vl.innerHTML = '<div class="item-sub">Fetching GitHub releases...</div>';
+        try {
+          const rels = await (await fetch(`https://api.github.com/repos/${it.repo_slug}/releases`)).json();
+          let seenVerified = false;
+          vl.innerHTML = (Array.isArray(rels) ? rels : []).map(r => {
+            const isVer = r.tag_name === it.verified_tag;
+            if (isVer) seenVerified = true;
+            const badge = isVer ? '<span class="badge ok">VERIFIED</span>'
+              : (!seenVerified ? '<span class="badge warn">NEW &middot; UNAUDITED</span>' : '<span class="badge muted">OLD &middot; UNAUDITED</span>');
+            const asset = (r.assets || []).find(a => a.name.endsWith(".zip"));
+            const reqUrl = `https://github.com/NightEXP34/SnowDrop/issues/new?template=audit-update.yml&title=${encodeURIComponent("Audit Request: " + it.repo_slug + " " + r.tag_name)}`;
+            return `<div class="ver-row">
+              <div><b style="font-family:var(--mono)">${esc(r.tag_name)}</b> ${badge}</div>
+              <div class="row">
+                ${(!isVer && !seenVerified) ? `<a class="link" target="_blank" rel="noopener" href="${reqUrl}">Request Audit</a>` : ""}
+                ${asset ? `<button class="btn ghost sm" data-dl="${esc(asset.browser_download_url)}" data-nm="${esc(asset.name)}" data-ver="${isVer ? "1" : "0"}" data-tag="${esc(r.tag_name)}">Install</button>` : '<span class="item-sub">no zip</span>'}
+              </div>
+            </div>`;
+          }).join("") || '<div class="item-sub">No releases found.</div>';
+
+          vl.querySelectorAll("[data-dl]").forEach(ib => {
+            ib.onclick = async () => {
+              if (ib.dataset.ver !== "1" && !confirm(`Version ${ib.dataset.tag} has not been audited by SnowDrop yet. Install anyway?`)) return;
+              setStatus("#cat-status", "Downloading " + esc(ib.dataset.nm) + "...", "");
+              try {
+                const blob = await (await fetch(ib.dataset.dl)).blob();
+                await installZipBlob(blob, ib.dataset.nm, "#cat-status", "#zip-prog", "#zip-bar");
+              } catch (e) { setStatus("#cat-status", esc(e.message), "err"); }
+            };
+          });
+        } catch (e) { vl.innerHTML = '<div class="item-sub">GitHub API error: ' + esc(e.message) + '</div>'; }
+      };
+    });
+  } catch (_) { box.innerHTML = '<div class="item-sub">Unable to load catalog.</div>'; }
+}
+
+$("#btn-custom-install").onclick = async () => {
+  const u = $("#custom-url").value.trim();
+  if (!u) return;
+  if (!confirm("Install unverified package from " + u + "?")) return;
+  setStatus("#cat-status", "Downloading custom package...", "");
+  try {
+    const blob = await (await fetch(u)).blob();
+    const nm = u.split("/").pop().split("?")[0] || "custom.zip";
+    await installZipBlob(blob, nm, "#cat-status", "#zip-prog", "#zip-bar");
+  } catch (e) { setStatus("#cat-status", esc(e.message), "err"); }
+};
+
+/* File Drop */
+async function loadFiles() {
+  const dir = $("#file-dir").value.trim();
+  $("#dir-label").textContent = "/" + dir;
+  try {
+    const items = await (await fetch("/api/files?dir=" + encodeURIComponent(dir))).json();
+    const ul = $("#files-list");
+    if (!items.length) { ul.innerHTML = '<li class="item-sub">Empty folder.</li>'; return; }
+    ul.innerHTML = items.map(f => `
+      <li class="list-item">
+        <div class="item-title" style="font-family:var(--mono);font-size:13px;">${f.is_dir ? "[DIR] " : ""}${esc(f.name)}</div>
+        <div class="item-sub">${f.is_dir ? "" : fmtBytes(f.size)}</div>
+      </li>`).join("");
+  } catch (_) { $("#files-list").innerHTML = '<li class="item-sub">Cannot read folder.</li>'; }
+}
+
+async function uploadFiles(fileList) {
+  const dir = $("#file-dir").value.trim() || "music";
+  for (let i = 0; i < fileList.length; i++) {
+    const f = fileList[i];
+    setStatus("#file-status", `Uploading (${i + 1}/${fileList.length}): ${esc(f.name)}`, "");
+    const res = await uploadWithProgress(`/api/upload?dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(f.name)}`, f, "#file-prog", "#file-bar");
+    if (res.status !== 200) { setStatus("#file-status", "Failed: " + esc(f.name), "err"); return; }
+  }
+  setStatus("#file-status", `Uploaded ${fileList.length} file(s) to /${esc(dir)}.`, "ok");
+  loadFiles(); refreshStatus();
+}
+
+const fDrop = $("#file-drop"), fInp = $("#file-input");
+fDrop.onclick = () => fInp.click();
+fDrop.ondragover = e => { e.preventDefault(); fDrop.classList.add("over"); };
+fDrop.ondragleave = () => fDrop.classList.remove("over");
+fDrop.ondrop = e => { e.preventDefault(); fDrop.classList.remove("over"); if (e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files); };
+fInp.onchange = () => { if (fInp.files.length) uploadFiles(fInp.files); fInp.value = ""; };
+$("#btn-browse").onclick = loadFiles;
+$$(".chip").forEach(c => c.onclick = () => { $("#file-dir").value = c.dataset.dir; loadFiles(); });
+
+/* Settings & Self-Update */
+async function loadSettings() {
+  try {
+    const s = await (await fetch("/api/settings")).json();
+    $("#th-glacier").classList.toggle("active", s.theme !== "joy");
+    $("#th-joy").classList.toggle("active", s.theme === "joy");
+    $("#set-exp").checked = !!s.exp_register;
+    $("#zip-exp").checked = !!s.exp_register;
+    if (s.update_repo) $("#upd-repo").textContent = s.update_repo;
+  } catch (_) {}
+}
+
+async function saveSettings(patch) {
+  const r = await authedFetch("/api/settings", { method: "POST", body: JSON.stringify(patch) });
+  if (r.ok) { setStatus("#set-status", "Saved to .snowdrop.conf", "ok"); loadSettings(); }
+  else setStatus("#set-status", "Failed to save settings", "err");
+}
+
+$$(".theme-opt").forEach(b => b.onclick = () => saveSettings({ theme: b.dataset.theme }));
+$("#set-exp").onchange = () => saveSettings({ exp_register: $("#set-exp").checked });
+
+$("#btn-check-upd").onclick = async () => {
+  const repo = $("#upd-repo").textContent.trim();
+  setStatus("#upd-status", "Checking " + esc(repo) + "...", "");
+  try {
+    const rel = await (await fetch(`https://api.github.com/repos/${repo}/releases/latest`)).json();
+    const asset = (rel.assets || []).find(a => a.name.endsWith(".zip"));
+    if (!rel.tag_name) { setStatus("#upd-status", "No GitHub releases published yet.", ""); return; }
+    const latestNorm = String(rel.tag_name).replace(/^v/i, "");
+    const curVer = ($("#hdr-ver")?.textContent || "").replace(/^v/i, "").trim();
+    const isSame = curVer && latestNorm === curVer;
+    const msg = isSame
+      ? `Already up to date (${esc(rel.tag_name)})`
+      : `Update available: ${esc(rel.tag_name)}`;
+    const btnLbl = isSame ? `Reinstall ${esc(rel.tag_name)}` : `Install ${esc(rel.tag_name)}`;
+    setStatus("#upd-status", msg + (asset ? ` <button class="btn sm" id="do-self-upd" style="margin-left:8px">${btnLbl}</button>` : ""), "ok");
+    if (asset && $("#do-self-upd")) {
+      $("#do-self-upd").onclick = async () => {
+        const blob = await (await fetch(asset.browser_download_url)).blob();
+        const r = await uploadWithProgress("/api/self-update", blob, "#zip-prog", "#zip-bar");
+        setStatus("#upd-status", r.status === 200 ? "Updated! Restart SnowDrop on Disc." : "Update failed.", r.status === 200 ? "ok" : "err");
+      };
+    }
+  } catch (e) { setStatus("#upd-status", esc(e.message), "err"); }
+};
+
+$("#btn-local-upd").onclick = () => $("#upd-input").click();
+$("#upd-input").onchange = async () => {
+  const f = $("#upd-input").files[0];
+  if (!f) return;
+  const r = await uploadWithProgress("/api/self-update", f, "#zip-prog", "#zip-bar");
+  setStatus("#upd-status", r.status === 200 ? "Updated from local .zip! Restart SnowDrop." : "Update failed.", r.status === 200 ? "ok" : "err");
+  $("#upd-input").value = "";
+};
+
+refreshStatus();
+loadApps();
+</script>
+</body>
+</html>

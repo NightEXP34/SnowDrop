@@ -1,0 +1,15 @@
+build/
+dist/
+screenshots/
+temp-check/
+*.o
+*.ppm
+*.bak
+*.tmp
+*.zip
+.snowdrop.conf
+.DS_Store
+NOTES.md
+TODO.md
+*.local.md
+draft*.md

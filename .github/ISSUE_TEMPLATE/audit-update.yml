@@ -1,0 +1,34 @@
+name: Request Audit of a Newer Release
+description: Ask for a newer version of an existing catalog app to be audited and pinned as VERIFIED.
+title: "Audit Request: "
+labels: [audit-request]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this when a catalog app shipped a newer release and you'd like it audited so it can
+        carry the VERIFIED badge again. The existing audited version stays installable either way.
+  - type: input
+    id: repo_slug
+    attributes:
+      label: Repository
+      description: The repo slug of the catalog app, e.g. linuxct/snowsky-disc-ssh-applet
+      placeholder: linuxct/snowsky-disc-ssh-applet
+    validations:
+      required: true
+  - type: input
+    id: new_tag
+    attributes:
+      label: New Release Tag
+      description: The release tag that should be audited.
+      placeholder: v0.3.0
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Optional changelog / notes
+      description: Anything relevant about the new release, e.g. changed ports, new dependencies, auth changes.
+      placeholder: e.g. Adds password auth back behind a build flag.
+    validations:
+      required: false

@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "name": "SnowDrop",
+  "icon": "icon.png",
+  "executable": "snowdrop",
+  "audio_mode": "self",
+  "power_manage": "y",
+  "long_press_exit": "y"
+}

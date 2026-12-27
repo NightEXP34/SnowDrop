@@ -1,0 +1,52 @@
+name: Submit a Snowsky Disc App
+description: Share your app with the SnowDrop community. No approval needed, no gatekeeping: every Snowsky Disc app already works in SnowDrop the moment you install its .zip. This form is just a free way to get featured in the built-in catalog.
+title: "Community App: "
+labels: [community-app]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for building something for the Snowsky Disc! Quick reminder before you fill this in:
+        your app already works in SnowDrop today. Drop the .zip into the Install Applet tab and it runs.
+        No review queue, no approval, no waiting. Filling out this form is purely optional and only
+        helps us feature your app in the built-in Catalog for everyone to find.
+  - type: input
+    id: app_name
+    attributes:
+      label: App Name
+      description: What should the app be called in the catalog?
+      placeholder: e.g. Disc SSH Applet
+    validations:
+      required: true
+  - type: input
+    id: repo_url
+    attributes:
+      label: GitHub Repository URL
+      description: Where does the source live? (Public repos only, please.)
+      placeholder: https://github.com/you/your-app
+    validations:
+      required: true
+  - type: input
+    id: release_tag
+    attributes:
+      label: Release Tag
+      description: The release tag you want featured, e.g. v1.0.0
+      placeholder: v1.0.0
+    validations:
+      required: true
+  - type: input
+    id: description
+    attributes:
+      label: Short 1-line description
+      description: One sentence telling users what your app does.
+      placeholder: e.g. SSH into your Disc over Wi-Fi with key-only auth.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Optional notes / caveats for users
+      description: Anything users should know, e.g. needs Wi-Fi configured first, requires root access, opens a port, etc.
+      placeholder: e.g. Requires root; binds port 2222 on all interfaces.
+    validations:
+      required: false
