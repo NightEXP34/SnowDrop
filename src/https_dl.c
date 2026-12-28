@@ -475,7 +475,7 @@ static int do_request(const parsed_url_t *u, const char *out_path,
     int rn = snprintf(req, sizeof(req),
                       "GET %s HTTP/1.1\r\n"
                       "Host: %s\r\n"
-                      "User-Agent: SnowDrop/0.1.0\r\n"
+                      "User-Agent: SnowDrop/0.1.2\r\n"
                       "Accept: */*\r\n"
                       "Connection: close\r\n"
                       "\r\n",

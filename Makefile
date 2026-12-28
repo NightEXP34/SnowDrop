@@ -1,13 +1,13 @@
 .PHONY: all host mips bundle package clean
 
 CFLAGS_HOST = -Wall -Wextra -Wno-format-truncation -std=c11 -O2 -D_POSIX_C_SOURCE=200809L -D_GNU_SOURCE -pthread
-VERSION ?= 0.1.0
+VERSION ?= 0.1.1
 CROSS ?= mips-linux-gnu-
 CFLAGS_MIPS = -DTARGET_DISC -EL -march=mips32r2 -mabi=32 -mhard-float -mfp64 -mnan=2008 -Os -Wall -Wextra -Wno-format-truncation -std=c11 -D_POSIX_C_SOURCE=200809L -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -ffunction-sections -fdata-sections -pthread
 LDFLAGS = -pthread -lm -ldl
 LDFLAGS_MIPS = -no-pie -Wl,--dynamic-linker=/lib/ld-linux-mipsn8.so.1,--gc-sections,-z,relro,-z,now -pthread -lm -ldl
 
-SRC = src/main.c src/app_mgr.c src/http_server.c src/ui_disc.c src/wifi_mgr.c src/zip_installer.c src/qr_mini.c src/disc_hw.c src/https_dl.c
+SRC = src/main.c src/app_mgr.c src/http_server.c src/ui_disc.c src/wifi_mgr.c src/zip_installer.c src/zip_stream.c src/qr_mini.c src/disc_hw.c src/https_dl.c
 INC = -Isrc
 
 all: host

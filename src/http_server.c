@@ -1,7 +1,8 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MIT */
 #include "http_server.h"
 #include "web_assets.h"
 #include "zip_installer.h"
+#include "zip_stream.h"
 #include "wifi_mgr.h"
 #include "disc_hw_stub.h"
 
@@ -38,7 +39,131 @@ struct sd_srv {
     int listen_fd;
     volatile int stop_flag;
     sd_srv_status_t st;
+    char tokens[4][33];
+    int token_next;
+    int pin_fails;
+    time_t pin_lock_until;
 };
+
+/* Minimal JSON string field extractor: finds "key":"value" or "key":true/false. */
+static int json_find_str(const char *json, const char *key, char *out, size_t cap)
+{
+    char pat[32];
+    snprintf(pat, sizeof(pat), "\"%s\"", key);
+    const char *p = strstr(json, pat);
+    if (!p) return 0;
+    p = strchr(p + strlen(pat), ':');
+    if (!p) return 0;
+    p++;
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != '"') return 0;
+    p++;
+    size_t o = 0;
+    while (*p && *p != '"' && o + 1 < cap) {
+        if (*p == '\\' && p[1]) { p++; }
+        out[o++] = *p++;
+    }
+    out[o] = '\0';
+    return 1;
+}
+
+/* Extracts "key":["a","b",...] into out[] with escape handling. */
+static int json_extract_str_array(const char *json, const char *key, char out[][256], int max_items)
+{
+    char pat[32];
+    snprintf(pat, sizeof(pat), "\"%s\"", key);
+    const char *p = strstr(json, pat);
+    if (!p) return 0;
+    p = strchr(p + strlen(pat), ':');
+    if (!p) return 0;
+    p++;
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != '[') return 0;
+    p++;
+    int n = 0;
+    for (;;) {
+        while (*p == ' ' || *p == '\t' || *p == ',') p++;
+        if (*p == ']' || !*p) break;
+        if (*p != '"') return n;
+        p++;
+        if (n >= max_items) {
+            while (*p && *p != ']') {
+                if (*p == '\\' && p[1]) p++;
+                p++;
+            }
+            return n;
+        }
+        size_t o = 0;
+        while (*p && *p != '"') {
+            if (*p == '\\' && p[1]) {
+                char c = p[1];
+                if (c == 'n') c = '\n';
+                else if (c == 't') c = '\t';
+                else if (c == 'r') c = '\r';
+                out[n][o++] = c;
+                p += 2;
+                continue;
+            }
+            if (o + 1 < 256) out[n][o++] = *p;
+            p++;
+        }
+        out[n][o] = '\0';
+        n++;
+        if (*p == '"') p++;
+    }
+    return n;
+}
+
+static void sd_random_bytes(uint8_t *out, size_t n)
+{
+    int fd = open("/dev/urandom", O_RDONLY);
+    if (fd >= 0) {
+        size_t got = 0;
+        while (got < n) {
+            ssize_t r = read(fd, out + got, n - got);
+            if (r <= 0) break;
+            got += (size_t)r;
+        }
+        close(fd);
+        if (got == n) return;
+    }
+    for (size_t i = 0; i < n; i++) out[i] = (uint8_t)(rand() & 0xFF);
+}
+
+/* Caller holds srv->lock. */
+static void sd_rotate_pin_locked(sd_srv_t *srv)
+{
+    char cand[8];
+    do {
+        snprintf(cand, sizeof(cand), "%05d", rand() % 100000);
+    } while (!strcmp(cand, srv->st.pin));
+    snprintf(srv->st.pin, sizeof(srv->st.pin), "%s", cand);
+    srv->st.ui_gen++;
+}
+
+/* Caller holds srv->lock. */
+static void sd_issue_token_locked(sd_srv_t *srv, char out_hex[33])
+{
+    uint8_t raw[16];
+    sd_random_bytes(raw, sizeof(raw));
+    static const char hex[] = "0123456789abcdef";
+    for (int i = 0; i < 16; i++) {
+        out_hex[i * 2] = hex[raw[i] >> 4];
+        out_hex[i * 2 + 1] = hex[raw[i] & 0xF];
+    }
+    out_hex[32] = '\0';
+    snprintf(srv->tokens[srv->token_next], 33, "%s", out_hex);
+    srv->token_next = (srv->token_next + 1) % 4;
+}
+
+static int sd_token_valid(sd_srv_t *srv, const char *tok)
+{
+    if (!tok || !tok[0]) return 0;
+    for (int i = 0; i < 4; i++) {
+        if (srv->tokens[i][0] && !strcmp(srv->tokens[i], tok)) return 1;
+    }
+    return 0;
+}
 
 static int write_all(int fd, const void *buf, size_t len)
 {
@@ -390,6 +515,7 @@ typedef struct {
     char query[512];
     uint64_t content_length;
     char pin[16];
+    char token[40];
 } http_req_t;
 
 static int read_line(int fd, char *buf, size_t cap)
@@ -427,6 +553,7 @@ static int parse_request(int fd, http_req_t *req)
     snprintf(req->path, sizeof(req->path), "%s", uri);
     req->content_length = 0;
     req->pin[0] = '\0';
+    req->token[0] = '\0';
     for (;;) {
         if (read_line(fd, line, sizeof(line)) < 0) return -1;
         if (!line[0]) break;
@@ -438,6 +565,10 @@ static int parse_request(int fd, http_req_t *req)
             const char *v = line + 15;
             while (*v == ' ' || *v == ':') v++;
             snprintf(req->pin, sizeof(req->pin), "%s", v);
+        } else if (!strncasecmp(line, "X-SnowDrop-Token:", 17)) {
+            const char *v = line + 17;
+            while (*v == ' ' || *v == ':') v++;
+            snprintf(req->token, sizeof(req->token), "%s", v);
         }
     }
     return 0;
@@ -600,6 +731,39 @@ static void handle_apps(sd_srv_t *srv, int fd)
     send_json(fd, 200, body);
 }
 
+/* Shared PIN gate for destructive Web actions. Returns 1 when the PIN
+ * matched (and was rotated); on failure sends the HTTP reply itself.
+ * Uses 403 (not 401) so the browser keeps its paired session token. */
+static int sd_verify_and_rotate_pin(sd_srv_t *srv, const char *pin, int fd)
+{
+    pthread_mutex_lock(&srv->lock);
+    if (time(NULL) < srv->pin_lock_until) {
+        pthread_mutex_unlock(&srv->lock);
+        send_json(fd, 429,
+            "{\"ok\":false,\"error\":\"Too many tries. Wait 3s and check new PIN.\"}");
+        return 0;
+    }
+    if (check_pin(srv, pin)) {
+        srv->pin_fails = 0;
+        sd_rotate_pin_locked(srv);
+        pthread_mutex_unlock(&srv->lock);
+        return 1;
+    }
+    srv->pin_fails++;
+    if (srv->pin_fails >= 5) {
+        srv->pin_lock_until = time(NULL) + 3;
+        srv->pin_fails = 0;
+        sd_rotate_pin_locked(srv);
+        pthread_mutex_unlock(&srv->lock);
+        send_json(fd, 429,
+            "{\"ok\":false,\"error\":\"Too many tries. Wait 3s and check new PIN.\"}");
+        return 0;
+    }
+    pthread_mutex_unlock(&srv->lock);
+    send_json(fd, 403, "{\"ok\":false,\"error\":\"Invalid PIN. Check Disc screen.\"}");
+    return 0;
+}
+
 static void handle_delete_app(sd_srv_t *srv, const http_req_t *req, int fd)
 {
     char folder[128];
@@ -608,6 +772,10 @@ static void handle_delete_app(sd_srv_t *srv, const http_req_t *req, int fd)
         send_json(fd, 400, "{\"error\":\"bad_name\"}");
         return;
     }
+    char pin[16];
+    if (!query_get(req, "pin", pin, sizeof(pin)) || !pin[0])
+        snprintf(pin, sizeof(pin), "%s", req->pin);
+    if (!sd_verify_and_rotate_pin(srv, pin, fd)) return;
     char target[320];
     snprintf(target, sizeof(target), "%s/apps/%s", srv->sd_root, folder);
     struct stat st;
@@ -738,13 +906,41 @@ static void handle_install_zip(sd_srv_t *srv, const http_req_t *req, int fd)
     if (n > 0) send_json(fd, res.ok ? 200 : 400, body);
 }
 
+/* Rejects "..", leading "/", null bytes and SnowDrop-owned paths. */
+static int fs_is_protected(const char *rel)
+{
+    if (!rel || !*rel) return 0;
+    if (!strcmp(rel, "apps/snowdrop") || !strcmp(rel, "apps\\snowdrop")) return 1;
+    if (!strncmp(rel, ".snowdrop", 9)) return 1;
+    const char *seg = rel;
+    while (*seg) {
+        const char *slash = strchr(seg, '/');
+        size_t len = slash ? (size_t)(slash - seg) : strlen(seg);
+        if (len == 9 && !strncmp(seg, ".snowdrop", 9)) return 1;
+        if (!slash) break;
+        seg = slash + 1;
+    }
+    return 0;
+}
+
+/* Strips leading/trailing slashes in place; returns 0 on success. */
+static int fs_strip_slashes(char *p)
+{
+    size_t len = strlen(p);
+    while (len > 0 && p[len - 1] == '/') p[--len] = '\0';
+    if (p[0] == '/') {
+        memmove(p, p + 1, len);
+    }
+    return 0;
+}
+
 static void handle_files(sd_srv_t *srv, const http_req_t *req, int fd)
 {
     char dirrel[256] = "";
     char tmp[256];
     if (query_get(req, "dir", tmp, sizeof(tmp)))
         snprintf(dirrel, sizeof(dirrel), "%s", tmp);
-    if (path_guard(dirrel)) {
+    if (path_guard(dirrel) || fs_is_protected(dirrel)) {
         send_json(fd, 400, "{\"error\":\"bad_dir\"}");
         return;
     }
@@ -789,7 +985,7 @@ static void handle_upload(sd_srv_t *srv, const http_req_t *req, int fd)
     if (query_get(req, "dir", tmp, sizeof(tmp)))
         snprintf(dirrel, sizeof(dirrel), "%s", tmp);
     if (!query_get(req, "name", name, sizeof(name)) || !name[0] || fat_guard(name) ||
-        path_guard(dirrel)) {
+        path_guard(dirrel) || fs_is_protected(dirrel)) {
         send_json(fd, 400, "{\"error\":\"bad_params\"}");
         return;
     }
@@ -855,6 +1051,430 @@ static void handle_upload(sd_srv_t *srv, const http_req_t *req, int fd)
     if (n > 0) send_json(fd, 200, body);
 }
 
+static void read_body(int fd, const http_req_t *req, char *out, size_t cap)
+{
+    size_t o = 0;
+    char buf[SD_IOBUF];
+    uint64_t remaining = req->content_length;
+    while (o + 1 < cap && remaining > 0) {
+        size_t want = remaining;
+        if (want > sizeof(buf)) want = sizeof(buf);
+        if (want > cap - 1 - o) want = cap - 1 - o;
+        ssize_t n = read(fd, buf, want);
+        if (n <= 0) break;
+        memcpy(out + o, buf, (size_t)n);
+        o += (size_t)n;
+        remaining -= (uint64_t)n;
+    }
+    out[o] = '\0';
+}
+
+static void handle_files_mkdir(sd_srv_t *srv, const http_req_t *req, int fd)
+{
+    char body[512];
+    read_body(fd, req, body, sizeof(body));
+    char rel[256];
+    if (!json_find_str(body, "path", rel, sizeof(rel)) || !rel[0]) {
+        send_json(fd, 400, "{\"ok\":false,\"error\":\"bad_path\"}");
+        return;
+    }
+    fs_strip_slashes(rel);
+    if (path_guard(rel) || fs_is_protected(rel)) {
+        send_json(fd, 400, "{\"ok\":false,\"error\":\"bad_path\"}");
+        return;
+    }
+    char abs[512];
+    snprintf(abs, sizeof(abs), "%s/%s", srv->sd_root, rel);
+    if (mkdir_p(abs) < 0) {
+        send_json(fd, 400, "{\"ok\":false,\"error\":\"mkdir_failed\"}");
+        return;
+    }
+    send_json(fd, 200, "{\"ok\":true}");
+}
+
+static void handle_files_move(sd_srv_t *srv, const http_req_t *req, int fd)
+{
+    char body[1024];
+    read_body(fd, req, body, sizeof(body));
+    char from[256], to[256];
+    if (!json_find_str(body, "from", from, sizeof(from)) ||
+        !json_find_str(body, "to", to, sizeof(to)) || !from[0] || !to[0]) {
+        send_json(fd, 400, "{\"ok\":false,\"error\":\"bad_path\"}");
+        return;
+    }
+    fs_strip_slashes(from);
+    fs_strip_slashes(to);
+    if (path_guard(from) || path_guard(to) ||
+        fs_is_protected(from) || fs_is_protected(to)) {
+        send_json(fd, 400, "{\"ok\":false,\"error\":\"bad_path\"}");
+        return;
+    }
+    char abs_from[512], abs_to[512];
+    snprintf(abs_from, sizeof(abs_from), "%s/%s", srv->sd_root, from);
+    snprintf(abs_to, sizeof(abs_to), "%s/%s", srv->sd_root, to);
+    struct stat st;
+    if (stat(abs_from, &st) < 0) {
+        send_json(fd, 400, "{\"ok\":false,\"error\":\"not_found\"}");
+        return;
+    }
+    if (stat(abs_to, &st) == 0) {
+        send_json(fd, 409, "{\"ok\":false,\"error\":\"exists\"}");
+        return;
+    }
+    size_t flen = strlen(from);
+    if (!strncmp(to, from, flen) && to[flen] == '/') {
+        send_json(fd, 400, "{\"ok\":false,\"error\":\"subpath\"}");
+        return;
+    }
+    char parent[512];
+    snprintf(parent, sizeof(parent), "%s", abs_to);
+    char *slash = strrchr(parent, '/');
+    if (slash) *slash = '\0';
+    else snprintf(parent, sizeof(parent), "%s", srv->sd_root);
+    if (mkdir_p(parent) < 0) {
+        send_json(fd, 400, "{\"ok\":false,\"error\":\"mkdir_failed\"}");
+        return;
+    }
+    if (rename(abs_from, abs_to) < 0) {
+        send_json(fd, 400, "{\"ok\":false,\"error\":\"move_failed\"}");
+        return;
+    }
+    send_json(fd, 200, "{\"ok\":true}");
+}
+
+static void handle_files_delete(sd_srv_t *srv, const http_req_t *req, int fd)
+{
+    char rel[256];
+    if (!query_get(req, "path", rel, sizeof(rel))) {
+        send_json(fd, 400, "{\"ok\":false,\"error\":\"bad_path\"}");
+        return;
+    }
+    fs_strip_slashes(rel);
+    if (!rel[0] || path_guard(rel) || fs_is_protected(rel)) {
+        send_json(fd, 400, "{\"ok\":false,\"error\":\"bad_path\"}");
+        return;
+    }
+    char pin[16];
+    if (!query_get(req, "pin", pin, sizeof(pin)) || !pin[0])
+        snprintf(pin, sizeof(pin), "%s", req->pin);
+    if (!sd_verify_and_rotate_pin(srv, pin, fd)) return;
+    char abs[512];
+    snprintf(abs, sizeof(abs), "%s/%s", srv->sd_root, rel);
+    if (rm_rf(abs) < 0) {
+        send_json(fd, 400, "{\"ok\":false,\"error\":\"delete_failed\"}");
+        return;
+    }
+    pthread_mutex_lock(&srv->lock);
+    sd_get_space(srv->sd_root, &srv->st.sd_free, &srv->st.sd_total);
+    srv->st.apps_count = count_apps(srv->sd_root);
+    srv->st.ui_gen++;
+    pthread_mutex_unlock(&srv->lock);
+    send_json(fd, 200, "{\"ok\":true}");
+}
+
+/* POST /api/files/delete - batch delete with PIN gate. */
+static void handle_files_delete_batch(sd_srv_t *srv, const http_req_t *req, int fd)
+{
+    char body[16384];
+    read_body(fd, req, body, sizeof(body));
+    char pin[16];
+    if (!json_find_str(body, "pin", pin, sizeof(pin)) || !pin[0])
+        snprintf(pin, sizeof(pin), "%s", req->pin);
+    if (!sd_verify_and_rotate_pin(srv, pin, fd)) return;
+
+    static char paths[128][256];
+    int n = json_extract_str_array(body, "paths", paths, 128);
+    if (n <= 0) {
+        send_json(fd, 400, "{\"ok\":false,\"error\":\"bad_paths\"}");
+        return;
+    }
+    int deleted = 0, failed = 0;
+    for (int i = 0; i < n; i++) {
+        char rel[256];
+        snprintf(rel, sizeof(rel), "%s", paths[i]);
+        fs_strip_slashes(rel);
+        if (!rel[0] || path_guard(rel) || fs_is_protected(rel)) {
+            failed++;
+            continue;
+        }
+        char abs[512];
+        snprintf(abs, sizeof(abs), "%s/%s", srv->sd_root, rel);
+        if (rm_rf(abs) < 0) failed++;
+        else deleted++;
+    }
+    pthread_mutex_lock(&srv->lock);
+    sd_get_space(srv->sd_root, &srv->st.sd_free, &srv->st.sd_total);
+    srv->st.apps_count = count_apps(srv->sd_root);
+    srv->st.ui_gen++;
+    pthread_mutex_unlock(&srv->lock);
+    char out[96];
+    snprintf(out, sizeof(out), "{\"ok\":true,\"deleted\":%d,\"failed\":%d}", deleted, failed);
+    send_json(fd, 200, out);
+}
+
+/* POST /api/files/move-batch - move many paths into one destination dir. */
+static void handle_files_move_batch(sd_srv_t *srv, const http_req_t *req, int fd)
+{
+    char body[16384];
+    read_body(fd, req, body, sizeof(body));
+    char dest[256];
+    if (!json_find_str(body, "dest", dest, sizeof(dest))) {
+        send_json(fd, 400, "{\"ok\":false,\"error\":\"bad_dest\"}");
+        return;
+    }
+    fs_strip_slashes(dest);
+    if (dest[0] && (path_guard(dest) || fs_is_protected(dest))) {
+        send_json(fd, 400, "{\"ok\":false,\"error\":\"bad_dest\"}");
+        return;
+    }
+    char dest_abs[512];
+    if (dest[0]) {
+        snprintf(dest_abs, sizeof(dest_abs), "%s/%s", srv->sd_root, dest);
+        if (mkdir_p(dest_abs) < 0) {
+            send_json(fd, 400, "{\"ok\":false,\"error\":\"mkdir_failed\"}");
+            return;
+        }
+    } else {
+        snprintf(dest_abs, sizeof(dest_abs), "%s", srv->sd_root);
+    }
+
+    static char paths[128][256];
+    int n = json_extract_str_array(body, "paths", paths, 128);
+    if (n <= 0) {
+        send_json(fd, 400, "{\"ok\":false,\"error\":\"bad_paths\"}");
+        return;
+    }
+    int moved = 0, failed = 0;
+    for (int i = 0; i < n; i++) {
+        char rel[256];
+        snprintf(rel, sizeof(rel), "%s", paths[i]);
+        fs_strip_slashes(rel);
+        if (!rel[0] || path_guard(rel) || fs_is_protected(rel)) {
+            failed++;
+            continue;
+        }
+        const char *base = strrchr(rel, '/');
+        base = base ? base + 1 : rel;
+        char abs_from[512], abs_to[512];
+        snprintf(abs_from, sizeof(abs_from), "%s/%s", srv->sd_root, rel);
+        snprintf(abs_to, sizeof(abs_to), "%s/%s", dest_abs, base);
+        if (rename(abs_from, abs_to) < 0) failed++;
+        else moved++;
+    }
+    pthread_mutex_lock(&srv->lock);
+    sd_get_space(srv->sd_root, &srv->st.sd_free, &srv->st.sd_total);
+    srv->st.apps_count = count_apps(srv->sd_root);
+    srv->st.ui_gen++;
+    pthread_mutex_unlock(&srv->lock);
+    char out[96];
+    snprintf(out, sizeof(out), "{\"ok\":true,\"moved\":%d,\"failed\":%d}", moved, failed);
+    send_json(fd, 200, out);
+}
+
+/* Progress context for ZIP download callback. */
+typedef struct {
+    sd_srv_t *srv;
+    uint64_t last_update_ms;
+} dl_zip_prog_ctx_t;
+
+static void dl_zip_prog_cb(void *ctx, uint64_t done, uint64_t total)
+{
+    dl_zip_prog_ctx_t *c = (dl_zip_prog_ctx_t *)ctx;
+    sd_srv_t *srv = c->srv;
+    
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    uint64_t now_ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000);
+    
+    pthread_mutex_lock(&srv->lock);
+    srv->st.bytes_done = done;
+    srv->st.bytes_total = total;
+    if (now_ms - c->last_update_ms >= 150) {
+        uint64_t delta = done - srv->st.bytes_done;
+        srv->st.speed_bps = delta * 1000 / (now_ms - c->last_update_ms);
+        c->last_update_ms = now_ms;
+    }
+    srv->st.ui_gen++;
+    pthread_mutex_unlock(&srv->lock);
+}
+
+/* GET /api/files/download?path=<rel> - stream one regular file. */
+static void handle_files_download(sd_srv_t *srv, const http_req_t *req, int fd)
+{
+    char rel[256];
+    if (!query_get(req, "path", rel, sizeof(rel))) {
+        send_json(fd, 400, "{\"ok\":false,\"error\":\"bad_path\"}");
+        return;
+    }
+    fs_strip_slashes(rel);
+    if (!rel[0] || path_guard(rel) || fs_is_protected(rel)) {
+        send_json(fd, 400, "{\"ok\":false,\"error\":\"bad_path\"}");
+        return;
+    }
+    char abs[512];
+    snprintf(abs, sizeof(abs), "%s/%s", srv->sd_root, rel);
+    struct stat st;
+    if (stat(abs, &st) < 0 || !S_ISREG(st.st_mode)) {
+        send_json(fd, 404, "{\"ok\":false,\"error\":\"not_found\"}");
+        return;
+    }
+    const char *base = strrchr(rel, '/');
+    base = base ? base + 1 : rel;
+    char fname[256];
+    size_t o = 0;
+    for (const char *c = base; *c && o + 1 < sizeof(fname); c++) {
+        if (*c != '"' && *c != '\r' && *c != '\n') fname[o++] = *c;
+    }
+    fname[o] = '\0';
+    char hdr[512];
+    int n = snprintf(hdr, sizeof(hdr),
+        "HTTP/1.1 200 OK\r\n"
+        "Content-Type: application/octet-stream\r\n"
+        "Content-Disposition: attachment; filename=\"%s\"\r\n"
+        "Content-Length: %llu\r\n"
+        "X-Total-Bytes: %llu\r\n"
+        "Connection: close\r\n\r\n",
+        fname, (unsigned long long)st.st_size, (unsigned long long)st.st_size);
+    if (n > 0) write_all(fd, hdr, (size_t)n);
+    
+    pthread_mutex_lock(&srv->lock);
+    srv->st.mode = SD_MODE_DOWNLOADING;
+    snprintf(srv->st.active_name, sizeof(srv->st.active_name), "%s", base);
+    srv->st.bytes_done = 0;
+    srv->st.bytes_total = st.st_size;
+    srv->st.speed_bps = 0;
+    srv->st.ui_gen++;
+    pthread_mutex_unlock(&srv->lock);
+    
+    int in = open(abs, O_RDONLY);
+    if (in < 0) {
+        pthread_mutex_lock(&srv->lock);
+        srv->st.mode = SD_MODE_READY;
+        srv->st.speed_bps = 0;
+        srv->st.ui_gen++;
+        pthread_mutex_unlock(&srv->lock);
+        set_event(srv, "Download cancelled");
+        return;
+    }
+    
+    char buf[16384];
+    ssize_t r;
+    uint64_t bytes_done = 0;
+    uint64_t last_update_ms = 0;
+    int ok = 1;
+    
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    last_update_ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000);
+    
+    while ((r = read(in, buf, sizeof(buf))) > 0) {
+        if (write_all(fd, buf, (size_t)r) < 0) {
+            ok = 0;
+            break;
+        }
+        bytes_done += (uint64_t)r;
+        
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        uint64_t now_ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000);
+        if (now_ms - last_update_ms >= 150) {
+            pthread_mutex_lock(&srv->lock);
+            srv->st.bytes_done = bytes_done;
+            uint64_t delta = bytes_done - srv->st.bytes_done;
+            srv->st.speed_bps = delta * 1000 / (now_ms - last_update_ms);
+            srv->st.ui_gen++;
+            pthread_mutex_unlock(&srv->lock);
+            last_update_ms = now_ms;
+        }
+    }
+    close(in);
+    
+    pthread_mutex_lock(&srv->lock);
+    srv->st.mode = SD_MODE_READY;
+    srv->st.speed_bps = 0;
+    srv->st.ui_gen++;
+    pthread_mutex_unlock(&srv->lock);
+    set_event(srv, ok ? "Sent file" : "Download cancelled");
+}
+
+/* POST /api/files/download-zip - stream selected paths as one ZIP. */
+static void handle_files_download_zip(sd_srv_t *srv, const http_req_t *req, int fd)
+{
+    char body[16384];
+    read_body(fd, req, body, sizeof(body));
+    static char paths[128][256];
+    int n = json_extract_str_array(body, "paths", paths, 128);
+    if (n <= 0) {
+        send_json(fd, 400, "{\"ok\":false,\"error\":\"bad_paths\"}");
+        return;
+    }
+    zip_entry_t *entries = calloc(512, sizeof(zip_entry_t));
+    if (!entries) {
+        send_json(fd, 500, "{\"ok\":false,\"error\":\"oom\"}");
+        return;
+    }
+    int count = 0;
+    uint64_t total = 0;
+    int overflow = 0;
+    for (int i = 0; i < n && !overflow; i++) {
+        char rel[256];
+        snprintf(rel, sizeof(rel), "%s", paths[i]);
+        fs_strip_slashes(rel);
+        if (!rel[0] || path_guard(rel) || fs_is_protected(rel)) continue;
+        char abs[512];
+        snprintf(abs, sizeof(abs), "%s/%s", srv->sd_root, rel);
+        struct stat st;
+        if (lstat(abs, &st) < 0) continue;
+        if (S_ISREG(st.st_mode)) {
+            const char *base = strrchr(rel, '/');
+            base = base ? base + 1 : rel;
+            if (count >= 512 || total + (uint64_t)st.st_size > 512u * 1024u * 1024u) {
+                overflow = 1;
+                break;
+            }
+            snprintf(entries[count].abs, sizeof(entries[count].abs), "%s", abs);
+            snprintf(entries[count].zname, sizeof(entries[count].zname), "%s", base);
+            entries[count].size = (uint32_t)st.st_size;
+            entries[count].crc = 0;
+            entries[count].local_off = 0;
+            count++;
+            total += (uint64_t)st.st_size;
+        } else if (S_ISDIR(st.st_mode)) {
+            const char *base = strrchr(rel, '/');
+            base = base ? base + 1 : rel;
+            zip_collect(srv->sd_root, rel, base, entries, &count, &total, &overflow);
+        }
+    }
+    if (count == 0) {
+        free(entries);
+        send_json(fd, 400, "{\"ok\":false,\"error\":\"No files found in selection\"}");
+        return;
+    }
+    
+    pthread_mutex_lock(&srv->lock);
+    srv->st.mode = SD_MODE_DOWNLOADING;
+    snprintf(srv->st.active_name, sizeof(srv->st.active_name), "snowdrop-files.zip");
+    srv->st.bytes_done = 0;
+    srv->st.bytes_total = total;
+    srv->st.speed_bps = 0;
+    srv->st.ui_gen++;
+    pthread_mutex_unlock(&srv->lock);
+    
+    dl_zip_prog_ctx_t prog_ctx = { .srv = srv, .last_update_ms = 0 };
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    prog_ctx.last_update_ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000);
+    
+    int ok = zip_stream_response(fd, entries, count, dl_zip_prog_cb, &prog_ctx) == 0;
+    free(entries);
+    
+    pthread_mutex_lock(&srv->lock);
+    srv->st.mode = SD_MODE_READY;
+    srv->st.speed_bps = 0;
+    srv->st.ui_gen++;
+    pthread_mutex_unlock(&srv->lock);
+    set_event(srv, ok ? "Sent ZIP archive" : "Download cancelled");
+}
+
 static void handle_settings_get(sd_srv_t *srv, int fd)
 {
     char body[320];
@@ -862,28 +1482,6 @@ static void handle_settings_get(sd_srv_t *srv, int fd)
     settings_json(srv, body, sizeof(body));
     pthread_mutex_unlock(&srv->lock);
     send_json(fd, 200, body);
-}
-
-/* Minimal JSON string field extractor: finds "key":"value" or "key":true/false. */
-static int json_find_str(const char *json, const char *key, char *out, size_t cap)
-{
-    char pat[32];
-    snprintf(pat, sizeof(pat), "\"%s\"", key);
-    const char *p = strstr(json, pat);
-    if (!p) return 0;
-    p = strchr(p + strlen(pat), ':');
-    if (!p) return 0;
-    p++;
-    while (*p == ' ' || *p == '\t') p++;
-    if (*p != '"') return 0;
-    p++;
-    size_t o = 0;
-    while (*p && *p != '"' && o + 1 < cap) {
-        if (*p == '\\' && p[1]) { p++; }
-        out[o++] = *p++;
-    }
-    out[o] = '\0';
-    return 1;
 }
 
 static int json_find_bool(const char *json, const char *key, int *out)
@@ -1069,10 +1667,39 @@ static void handle_auth(sd_srv_t *srv, const http_req_t *req, int fd)
     body[o] = '\0';
 
     char pin[16];
-    if (json_find_str(body, "pin", pin, sizeof(pin)) && check_pin(srv, pin))
-        send_json(fd, 200, "{\"ok\":true}");
-    else
-        send_json(fd, 401, "{\"ok\":false,\"error\":\"invalid_pin\"}");
+    if (!json_find_str(body, "pin", pin, sizeof(pin)))
+        snprintf(pin, sizeof(pin), "%s", req->pin);
+
+    pthread_mutex_lock(&srv->lock);
+    if (time(NULL) < srv->pin_lock_until) {
+        pthread_mutex_unlock(&srv->lock);
+        send_json(fd, 429,
+            "{\"ok\":false,\"error\":\"Too many tries. Wait 3s and check new PIN.\"}");
+        return;
+    }
+    if (check_pin(srv, pin)) {
+        srv->pin_fails = 0;
+        char tok[33];
+        sd_issue_token_locked(srv, tok);
+        sd_rotate_pin_locked(srv);
+        pthread_mutex_unlock(&srv->lock);
+        char out[96];
+        snprintf(out, sizeof(out), "{\"ok\":true,\"token\":\"%s\"}", tok);
+        send_json(fd, 200, out);
+        return;
+    }
+    srv->pin_fails++;
+    if (srv->pin_fails >= 5) {
+        srv->pin_lock_until = time(NULL) + 3;
+        srv->pin_fails = 0;
+        sd_rotate_pin_locked(srv);
+        pthread_mutex_unlock(&srv->lock);
+        send_json(fd, 429,
+            "{\"ok\":false,\"error\":\"Too many tries. Wait 3s and check new PIN.\"}");
+        return;
+    }
+    pthread_mutex_unlock(&srv->lock);
+    send_json(fd, 401, "{\"ok\":false,\"error\":\"Invalid PIN\"}");
 }
 
 static void handle_client(sd_srv_t *srv, int fd)
@@ -1080,15 +1707,12 @@ static void handle_client(sd_srv_t *srv, int fd)
     http_req_t req;
     if (parse_request(fd, &req) < 0) return;
 
-    int mutating =
-        (!strcmp(req.method, "POST") && (!strcmp(req.path, "/api/install-zip") ||
-         !strcmp(req.path, "/api/upload") || !strcmp(req.path, "/api/settings") ||
-         !strcmp(req.path, "/api/self-update"))) ||
-        (!strcmp(req.method, "DELETE") && !strcmp(req.path, "/api/apps"));
-    if (mutating && !check_pin(srv, req.pin)) {
-        drain_body(fd, req.content_length);
-        send_json(fd, 401, "{\"ok\":false,\"error\":\"pin_required\"}");
-        return;
+    if (strncmp(req.path, "/api/", 5) == 0 && strcmp(req.path, "/api/auth") != 0) {
+        if (!sd_token_valid(srv, req.token)) {
+            drain_body(fd, req.content_length);
+            send_json(fd, 401, "{\"ok\":false,\"error\":\"Pairing required\"}");
+            return;
+        }
     }
 
     if (!strcmp(req.method, "GET") &&
@@ -1114,6 +1738,20 @@ static void handle_client(sd_srv_t *srv, int fd)
         handle_files(srv, &req, fd);
     } else if (!strcmp(req.method, "POST") && !strcmp(req.path, "/api/upload")) {
         handle_upload(srv, &req, fd);
+    } else if (!strcmp(req.method, "POST") && !strcmp(req.path, "/api/files/mkdir")) {
+        handle_files_mkdir(srv, &req, fd);
+    } else if (!strcmp(req.method, "POST") && !strcmp(req.path, "/api/files/move")) {
+        handle_files_move(srv, &req, fd);
+    } else if (!strcmp(req.method, "DELETE") && !strcmp(req.path, "/api/files")) {
+        handle_files_delete(srv, &req, fd);
+    } else if (!strcmp(req.method, "GET") && !strcmp(req.path, "/api/files/download")) {
+        handle_files_download(srv, &req, fd);
+    } else if (!strcmp(req.method, "POST") && !strcmp(req.path, "/api/files/download-zip")) {
+        handle_files_download_zip(srv, &req, fd);
+    } else if (!strcmp(req.method, "POST") && !strcmp(req.path, "/api/files/delete")) {
+        handle_files_delete_batch(srv, &req, fd);
+    } else if (!strcmp(req.method, "POST") && !strcmp(req.path, "/api/files/move-batch")) {
+        handle_files_move_batch(srv, &req, fd);
     } else if (!strcmp(req.method, "POST") && !strcmp(req.path, "/api/auth")) {
         handle_auth(srv, &req, fd);
     } else {

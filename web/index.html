@@ -7,6 +7,7 @@
 <title>SnowDrop</title>
 <style>
   :root {
+    color-scheme: dark;
     --bg: #0B0C0F;
     --surface: #111318;
     --surface-2: #171A22;
@@ -65,12 +66,71 @@
     display: flex; align-items: center; gap: 12px;
     font: 12px/1 var(--mono); color: var(--muted);
   }
-  .telemetry .dot {
-    width: 6px; height: 6px; border-radius: 50%; background: var(--ok);
-    display: inline-block; margin-right: 6px;
-  }
   .telemetry b { color: var(--ink); font-weight: 500; }
   .telemetry .sep { color: var(--line-strong); }
+
+  /* Multi-select bar & checkboxes */
+  .sel-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; flex-wrap: wrap; padding: 10px 12px; margin-bottom: 12px;
+    background: var(--surface-2); border: 1px solid var(--line-strong);
+    border-radius: 6px;
+  }
+  .sel-bar.empty { display: none; }
+  .sel-count { font: 12px/1 var(--mono); color: var(--frost-hi); font-weight: 600; }
+  .file-row-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+  .file-info { min-width: 0; flex: 1; }
+  .file-name {
+    display: block; font-family: var(--mono); font-size: 13px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .file-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .file-chk { accent-color: var(--frost); width: 16px; height: 16px; flex-shrink: 0; cursor: pointer; }
+
+  /* Sticky Live Transfer Progress Bar (visible even when scrolled down) */
+  #dl-bar-wrap {
+    position: sticky; top: 8px; z-index: 30;
+    display: none; margin-bottom: 14px; padding: 12px 14px;
+    background: var(--surface); border: 1px solid var(--frost);
+    border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  }
+  #dl-bar-wrap.open { display: block; }
+  .dl-top {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; margin-bottom: 6px;
+  }
+  .dl-name {
+    font: 13px/1.3 var(--mono); color: var(--ink); font-weight: 600;
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .dl-pct { font: 13px/1 var(--mono); color: var(--frost-hi); font-weight: 700; flex-shrink: 0; }
+  .dl-track { height: 6px; background: var(--bg); border-radius: 3px; overflow: hidden; margin-bottom: 7px; }
+  .dl-fill {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, var(--frost-deep), var(--frost-hi));
+    transition: width 0.08s linear;
+  }
+  .dl-fill.indet { width: 35%; animation: dl-slide 1.1s infinite ease-in-out; }
+  @keyframes dl-slide { 0% { margin-left: 0; } 50% { margin-left: 65%; } 100% { margin-left: 0; } }
+  .dl-meta {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; font: 11.5px/1.2 var(--mono); color: var(--muted);
+  }
+
+  .pin-overlay {
+    position: fixed; inset: 0; z-index: 50;
+    background: rgba(11, 12, 15, 0.88);
+    backdrop-filter: blur(6px);
+    display: none; align-items: center; justify-content: center; padding: 20px;
+  }
+  .pin-overlay.open { display: flex; }
+  .pin-card.danger-card { border-color: rgba(248, 113, 113, 0.45); }
+  .pin-target {
+    font: 12px/1.4 var(--mono); color: var(--err);
+    background: var(--err-tint); border: 1px solid rgba(248, 113, 113, 0.28);
+    border-radius: 6px; padding: 8px 10px; margin-bottom: 14px;
+    word-break: break-all; max-height: 76px; overflow: auto;
+  }
 
   /* Editorial Navigation Rail with Snow-White -> Ice-Blue Gradient Labels */
   nav {
@@ -257,10 +317,40 @@
   }
   .pin-digits input:focus { border-color: var(--frost); }
 
-  @media (max-width: 540px) {
-    header { flex-direction: column; align-items: flex-start; gap: 8px; }
-    .telemetry { font-size: 11px; }
+  @media (max-width: 640px) {
+    .wrap { padding: 0 12px; }
+    header { flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px 0 12px; }
+    .telemetry { font-size: 11.5px; gap: 8px; flex-wrap: wrap; }
+    nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; overflow-x: visible; }
+    nav button { padding: 11px 4px 10px; font-size: 12px; }
+    .panel { padding: 14px 12px; }
+    .panel-head { flex-wrap: wrap; gap: 8px; }
+    .list-item {
+      flex-direction: column; align-items: stretch; gap: 10px;
+      padding: 12px 0;
+    }
+    .file-row-left { width: 100%; }
+    .file-chk { width: 19px; height: 19px; }
+    .file-name { white-space: normal; word-break: break-word; line-height: 1.35; }
+    .file-actions {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+      width: 100%; padding-left: 29px;
+    }
+    .file-actions.locked-act { grid-template-columns: 1fr auto; }
+    .file-actions .btn {
+      width: 100%; padding: 8px 6px; font-size: 12px;
+      text-align: center; min-height: 36px;
+    }
+    .sel-bar {
+      position: sticky; bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 25;
+      flex-direction: column; align-items: stretch; gap: 8px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+      border-color: var(--frost);
+    }
+    .sel-bar .row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+    .sel-bar .btn { width: 100%; min-height: 36px; text-align: center; }
     .theme-grid { grid-template-columns: 1fr; }
+    .ver-row { flex-direction: column; align-items: flex-start; gap: 6px; }
   }
 </style>
 </head>
@@ -274,10 +364,10 @@
         <circle cx="18" cy="22" r="2" fill="#DCEBFF"/>
       </svg>
       <span class="brand-name">SnowDrop</span>
-      <span class="ver" id="hdr-ver">v0.1.0</span>
+      <span class="ver" id="hdr-ver">v0.1.1</span>
     </div>
     <div class="telemetry">
-      <span><i class="dot"></i><b id="hdr-ip">connecting</b></span>
+      <span><b id="hdr-ip">connecting</b></span>
       <span class="sep">/</span>
       <span id="hdr-sd">-- GB free</span>
       <span class="sep">/</span>
@@ -354,23 +444,40 @@
 
   <!-- TAB 3: FILES -->
   <section id="tab-files" class="tab">
+    <div id="dl-bar-wrap" role="status" aria-live="polite">
+      <div class="dl-top">
+        <span class="dl-name" id="dl-name">Downloading...</span>
+        <span class="dl-pct" id="dl-pct">0%</span>
+      </div>
+      <div class="dl-track"><div class="dl-fill" id="dl-fill"></div></div>
+      <div class="dl-meta">
+        <span id="dl-stats">Starting transfer...</span>
+        <button class="btn ghost sm" id="btn-dl-cancel" style="padding:3px 9px;font-size:11px;">Cancel</button>
+      </div>
+    </div>
+
     <div class="panel">
       <div class="panel-head">
-        <h2>File Drop</h2>
-        <span class="meta">ATOMIC .PART + FSYNC</span>
+        <h2>Folder &amp; File Manager</h2>
+        <div class="row">
+          <button class="btn ghost sm" id="btn-up-dir">&uarr; Up</button>
+          <button class="btn sm" id="btn-new-folder">+ New Folder</button>
+        </div>
       </div>
       <div class="row">
-        <input type="text" id="file-dir" value="music" placeholder="music" style="flex:1">
+        <input type="text" id="file-dir" value="" placeholder="/ (microSD root)" style="flex:1">
         <button class="btn ghost" id="btn-browse">Open</button>
       </div>
       <div class="chips">
+        <button class="chip" data-dir="">/ (root)</button>
+        <button class="chip" data-dir="ROMs">ROMs</button>
         <button class="chip" data-dir="music">music</button>
         <button class="chip" data-dir="apps">apps</button>
         <button class="chip" data-dir="themes">themes</button>
       </div>
       <div class="dropzone" id="file-drop">
-        <div class="dz-title">Drop audio or general files here</div>
-        <div class="dz-sub">Supports multi-file batch upload directly to microSD</div>
+        <div class="dz-title" id="file-drop-title">Drop files to upload to /</div>
+        <div class="dz-sub">Supports multi-file batch upload directly into the active folder</div>
         <input type="file" id="file-input" multiple hidden>
       </div>
       <div class="progress" id="file-prog"><div class="bar" id="file-bar"></div></div>
@@ -379,8 +486,22 @@
 
     <div class="panel">
       <div class="panel-head">
-        <h2>Directory Contents</h2>
-        <span class="meta" id="dir-label">/music</span>
+        <div class="row" style="gap:10px;">
+          <label class="row" style="gap:6px;cursor:pointer;">
+            <input type="checkbox" class="file-chk" id="chk-select-all">
+            <h2 style="margin:0;">Directory Contents</h2>
+          </label>
+        </div>
+        <span class="meta" id="dir-label">/</span>
+      </div>
+      <div class="sel-bar empty" id="sel-bar">
+        <span class="sel-count" id="sel-count">0 selected</span>
+        <div class="row" style="gap:6px;">
+          <button class="btn sm" id="btn-sel-zip">Download .zip</button>
+          <button class="btn ghost sm" id="btn-sel-move">Move</button>
+          <button class="btn danger" id="btn-sel-del">Delete (PIN)</button>
+          <button class="btn ghost sm" id="btn-sel-clear">Clear</button>
+        </div>
       </div>
       <ul class="list" id="files-list"><li class="item-sub">Loading...</li></ul>
     </div>
@@ -422,16 +543,16 @@
         <button class="btn ghost" id="btn-local-upd">Install Local .zip</button>
         <input type="file" id="upd-input" accept=".zip" hidden>
       </div>
-      <div class="status-box" id="upd-status">Current version: v0.1.0 (previous binary backed up to snowdrop.prev)</div>
+      <div class="status-box" id="upd-status">Current version: v0.1.1 (previous binary backed up to snowdrop.prev)</div>
     </div>
   </section>
 </div>
 
-<!-- 5-Digit PIN Modal -->
-<div id="pin-overlay" role="dialog" aria-modal="true">
+<!-- 5-Digit One-Time Pairing PIN Gate -->
+<div id="pin-overlay" class="pin-overlay" role="dialog" aria-modal="true">
   <div class="pin-card">
-    <h3>Enter 5-Digit Disc PIN</h3>
-    <p>Shown on your Snowsky Disc screen under the QR code.</p>
+    <h3>Pair with Snowsky Disc</h3>
+    <p>Enter the 5-digit one-time code shown on your Disc screen. The code refreshes automatically after unlock.</p>
     <div class="pin-digits" id="pin-boxes">
       <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 1">
       <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 2">
@@ -444,12 +565,34 @@
   </div>
 </div>
 
+<!-- 5-Digit PIN Delete Confirmation Modal -->
+<div id="del-pin-overlay" class="pin-overlay" role="dialog" aria-modal="true">
+  <div class="pin-card danger-card">
+    <h3 id="del-pin-title">Confirm Delete</h3>
+    <p>Enter the active 5-digit PIN on your Disc screen to permanently delete from microSD. The PIN rotates after delete.</p>
+    <div class="pin-target" id="del-pin-target"></div>
+    <div class="pin-digits" id="del-pin-boxes">
+      <input type="text" inputmode="numeric" maxlength="1" aria-label="Delete PIN 1">
+      <input type="text" inputmode="numeric" maxlength="1" aria-label="Delete PIN 2">
+      <input type="text" inputmode="numeric" maxlength="1" aria-label="Delete PIN 3">
+      <input type="text" inputmode="numeric" maxlength="1" aria-label="Delete PIN 4">
+      <input type="text" inputmode="numeric" maxlength="1" aria-label="Delete PIN 5">
+    </div>
+    <div class="row" style="gap:8px;">
+      <button class="btn ghost" id="btn-del-cancel" style="flex:1">Cancel</button>
+      <button class="btn danger" id="btn-del-ok" style="flex:1;padding:8px 13px;font-size:13px;background:var(--err-tint);border-color:var(--err);">Delete</button>
+    </div>
+    <div class="status-box err" id="del-pin-err"></div>
+  </div>
+</div>
+
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
-let sessionPin = sessionStorage.getItem("sd_pin") || "";
+let sessionToken = sessionStorage.getItem("sd_token") || "";
 let pinResolve = null;
+let pinPromptOpen = false;
 
 function fmtBytes(b) {
   if (b >= 1073741824) return (b / 1073741824).toFixed(1) + " GB";
@@ -490,6 +633,13 @@ pinInputs.forEach((inp, idx) => {
 });
 
 function askPin() {
+  if (pinPromptOpen && pinResolve) {
+    return new Promise(resolve => {
+      const prev = pinResolve;
+      pinResolve = tok => { prev(tok); resolve(tok); };
+    });
+  }
+  pinPromptOpen = true;
   return new Promise(resolve => {
     pinResolve = resolve;
     pinInputs.forEach(i => i.value = "");
@@ -502,27 +652,44 @@ function askPin() {
 async function submitPin() {
   const code = pinInputs.map(i => i.value).join("");
   if (code.length !== 5) { $("#pin-err").textContent = "Enter all 5 digits."; return; }
-  const r = await fetch("/api/auth", { method: "POST", body: JSON.stringify({ pin: code }) });
-  if (r.ok) {
-    sessionPin = code;
-    sessionStorage.setItem("sd_pin", code);
-    $("#pin-overlay").classList.remove("open");
-    if (pinResolve) { const fn = pinResolve; pinResolve = null; fn(code); }
-  } else {
-    $("#pin-err").textContent = "Incorrect PIN. Check your Disc screen.";
-    pinInputs.forEach(i => i.value = "");
-    pinInputs[0].focus();
+  try {
+    const r = await fetch("/api/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin: code })
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.token) {
+      sessionToken = j.token;
+      sessionStorage.setItem("sd_token", sessionToken);
+      pinPromptOpen = false;
+      $("#pin-overlay").classList.remove("open");
+      if (pinResolve) { const fn = pinResolve; pinResolve = null; fn(sessionToken); }
+    } else if (r.status === 429) {
+      $("#pin-err").textContent = j.error || "Too many tries. Wait a moment and check new PIN on Disc.";
+      pinInputs.forEach(i => i.value = "");
+      pinInputs[0].focus();
+    } else {
+      $("#pin-err").textContent = "Incorrect PIN. Check your Disc screen.";
+      pinInputs.forEach(i => i.value = "");
+      pinInputs[0].focus();
+    }
+  } catch (_) {
+    $("#pin-err").textContent = "Cannot reach Disc. Check Wi-Fi.";
   }
 }
 $("#btn-pin-ok").onclick = submitPin;
 
 async function authedFetch(url, opts = {}) {
+  if (!sessionToken) await askPin();
   const send = () => fetch(url, {
     ...opts,
-    headers: { ...(opts.headers || {}), ...(sessionPin ? { "X-SnowDrop-Pin": sessionPin } : {}) }
+    headers: { ...(opts.headers || {}), ...(sessionToken ? { "X-SnowDrop-Token": sessionToken } : {}) }
   });
   let r = await send();
   if (r.status === 401) {
+    sessionToken = "";
+    sessionStorage.removeItem("sd_token");
     await askPin();
     r = await send();
   }
@@ -531,18 +698,24 @@ async function authedFetch(url, opts = {}) {
 
 function uploadWithProgress(url, blob, progSel, barSel) {
   return new Promise(async (resolve, reject) => {
-    if (!sessionPin) await askPin();
+    if (!sessionToken) await askPin();
     const run = () => {
       const xhr = new XMLHttpRequest();
       xhr.open("POST", url);
-      if (sessionPin) xhr.setRequestHeader("X-SnowDrop-Pin", sessionPin);
+      if (sessionToken) xhr.setRequestHeader("X-SnowDrop-Token", sessionToken);
       $(progSel).style.display = "block";
       $(barSel).style.width = "0%";
       xhr.upload.onprogress = e => {
         if (e.lengthComputable) $(barSel).style.width = Math.round(e.loaded * 100 / e.total) + "%";
       };
       xhr.onload = async () => {
-        if (xhr.status === 401) { await askPin(); run(); return; }
+        if (xhr.status === 401) {
+          sessionToken = "";
+          sessionStorage.removeItem("sd_token");
+          await askPin();
+          run();
+          return;
+        }
         resolve({ status: xhr.status, text: xhr.responseText });
       };
       xhr.onerror = () => reject(new Error("Network error"));
@@ -567,7 +740,9 @@ $$("nav button").forEach(btn => {
 
 async function refreshStatus() {
   try {
-    const d = await (await fetch("/api/status")).json();
+    const r = await authedFetch("/api/status");
+    if (!r.ok) return;
+    const d = await r.json();
     $("#hdr-ip").textContent = d.ip + ":" + d.port;
     $("#hdr-sd").textContent = fmtBytes(d.sd_free) + " free";
     $("#hdr-bat").textContent = d.battery_pct + "%";
@@ -577,7 +752,9 @@ async function refreshStatus() {
 
 async function loadApps() {
   try {
-    const apps = await (await fetch("/api/apps")).json();
+    const r = await authedFetch("/api/apps");
+    if (!r.ok) return;
+    const apps = await r.json();
     const ul = $("#apps-list");
     if (!apps.length) { ul.innerHTML = '<li class="item-sub">No applets installed in apps/ yet.</li>'; return; }
     ul.innerHTML = apps.map(a => {
@@ -593,9 +770,15 @@ async function loadApps() {
     }).join("");
     ul.querySelectorAll("[data-del]").forEach(b => {
       b.onclick = async () => {
-        if (!confirm("Remove " + b.dataset.del + " from microSD?")) return;
-        const r = await authedFetch("/api/apps?name=" + encodeURIComponent(b.dataset.del), { method: "DELETE" });
+        const pin = await askDeletePin("Remove app: apps/" + b.dataset.del);
+        if (!pin) return;
+        const r = await authedFetch("/api/apps?name=" + encodeURIComponent(b.dataset.del), {
+          method: "DELETE",
+          headers: { "X-SnowDrop-Pin": pin }
+        });
+        const j = await r.json().catch(() => ({}));
         if (r.ok) { loadApps(); refreshStatus(); }
+        else setStatus("#zip-status", esc(j.error || "Remove failed"), "err");
       };
     });
   } catch (_) { $("#apps-list").innerHTML = '<li class="item-sub">Unable to load apps.</li>'; }
@@ -640,7 +823,9 @@ $("#btn-refresh-apps").onclick = loadApps;
 async function loadCatalog() {
   const box = $("#catalog-list");
   try {
-    const list = await (await fetch("/api/catalog")).json();
+    const r = await authedFetch("/api/catalog");
+    if (!r.ok) return;
+    const list = await r.json();
     box.innerHTML = list.map((it, idx) => `
       <div class="cat-item">
         <div class="cat-top">
@@ -725,24 +910,358 @@ $("#btn-custom-install").onclick = async () => {
   } catch (e) { setStatus("#cat-status", esc(e.message), "err"); }
 };
 
-/* File Drop */
-async function loadFiles() {
-  const dir = $("#file-dir").value.trim();
-  $("#dir-label").textContent = "/" + dir;
+/* Folder & File Manager */
+function normDir(d) {
+  return String(d || "").replace(/^\/+|\/+$/g, "");
+}
+
+function joinPath(dir, name) {
+  const d = normDir(dir);
+  return d ? (d + "/" + name) : name;
+}
+
+function isProtectedPath(p) {
+  const lp = normDir(p).toLowerCase();
+  return lp === "apps/snowdrop" || lp.startsWith("apps/snowdrop/") || lp.startsWith(".snowdrop");
+}
+
+/* Delete PIN Modal Logic */
+const delPinInputs = $$("#del-pin-boxes input");
+let delPinResolver = null;
+delPinInputs.forEach((inp, i) => {
+  inp.oninput = () => {
+    inp.value = inp.value.replace(/\D/g, "").slice(0, 1);
+    if (inp.value && i < delPinInputs.length - 1) delPinInputs[i + 1].focus();
+    if (delPinInputs.every(x => x.value.length === 1)) confirmDelPin();
+  };
+  inp.onkeydown = e => {
+    if (e.key === "Backspace" && !inp.value && i > 0) delPinInputs[i - 1].focus();
+    if (e.key === "Enter") confirmDelPin();
+    if (e.key === "Escape") closeDelPin(null);
+  };
+  inp.onpaste = e => {
+    const txt = (e.clipboardData || window.clipboardData).getData("text").replace(/\D/g, "").slice(0, 5);
+    if (!txt) return;
+    e.preventDefault();
+    txt.split("").forEach((c, k) => { if (delPinInputs[k]) delPinInputs[k].value = c; });
+    if (txt.length === 5) confirmDelPin();
+  };
+});
+
+function closeDelPin(val) {
+  $("#del-pin-overlay").classList.remove("open");
+  if (delPinResolver) { const r = delPinResolver; delPinResolver = null; r(val); }
+}
+
+function confirmDelPin() {
+  const code = delPinInputs.map(x => x.value).join("");
+  if (code.length !== 5) { $("#del-pin-err").textContent = "Enter all 5 digits."; return; }
+  closeDelPin(code);
+}
+
+function askDeletePin(summaryText, errMsg) {
+  $("#del-pin-target").textContent = summaryText;
+  $("#del-pin-err").textContent = errMsg || "";
+  delPinInputs.forEach(x => x.value = "");
+  $("#del-pin-overlay").classList.add("open");
+  setTimeout(() => delPinInputs[0].focus(), 30);
+  return new Promise(res => { delPinResolver = res; });
+}
+
+$("#btn-del-cancel").onclick = () => closeDelPin(null);
+$("#btn-del-ok").onclick = confirmDelPin;
+
+let selectedFiles = new Set();
+
+function syncSelBar() {
+  const n = selectedFiles.size;
+  const bar = $("#sel-bar");
+  bar.classList.toggle("empty", n === 0);
+  $("#sel-count").textContent = n + " selected";
+  const allBoxes = $$("#files-list .file-chk:not(:disabled)");
+  const chkAll = $("#chk-select-all");
+  chkAll.checked = allBoxes.length > 0 && allBoxes.every(c => c.checked);
+}
+
+function triggerBlobDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1500);
+}
+
+let activeDlAbort = null;
+
+function showDlBar(label, pct, stats, indet) {
+  $("#dl-bar-wrap").classList.add("open");
+  $("#dl-name").textContent = label;
+  $("#dl-pct").textContent = indet ? "..." : (pct + "%");
+  const fill = $("#dl-fill");
+  fill.classList.toggle("indet", !!indet);
+  if (!indet) fill.style.width = Math.max(0, Math.min(100, pct)) + "%";
+  $("#dl-stats").textContent = stats;
+}
+
+function hideDlBar() {
+  $("#dl-bar-wrap").classList.remove("open");
+  $("#dl-fill").classList.remove("indet");
+  $("#dl-fill").style.width = "0%";
+}
+
+$("#btn-dl-cancel").onclick = () => {
+  if (activeDlAbort) { activeDlAbort.abort(); activeDlAbort = null; }
+};
+
+async function streamDownload(url, fetchOpts, saveName, label) {
+  if (activeDlAbort) activeDlAbort.abort();
+  const ac = new AbortController();
+  activeDlAbort = ac;
+  showDlBar(label, 0, "Connecting to Disc...", true);
+  setStatus("#file-status", label + "...", "");
   try {
-    const items = await (await fetch("/api/files?dir=" + encodeURIComponent(dir))).json();
+    const r = await authedFetch(url, { ...(fetchOpts || {}), signal: ac.signal });
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}));
+      hideDlBar();
+      setStatus("#file-status", esc(j.error || "Download failed (" + r.status + ")"), "err");
+      return;
+    }
+    const total = Number(r.headers.get("Content-Length") || r.headers.get("X-Total-Bytes") || 0);
+    let blob;
+    if (r.body && r.body.getReader) {
+      const reader = r.body.getReader();
+      const chunks = [];
+      let received = 0;
+      const t0 = performance.now();
+      let lastUi = 0;
+      showDlBar(label, 0, total > 0 ? ("0 B / " + fmtBytes(total)) : "0 B", total <= 0);
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.byteLength;
+        const now = performance.now();
+        if (now - lastUi >= 80) {
+          lastUi = now;
+          const dt = Math.max((now - t0) / 1000, 0.05);
+          const spd = fmtBytes(received / dt) + "/s";
+          if (total > 0) {
+            const pct = Math.min(99, Math.round((received * 100) / total));
+            showDlBar(label, pct, fmtBytes(received) + " / " + fmtBytes(total) + " · " + spd, false);
+          } else {
+            showDlBar(label, 0, fmtBytes(received) + " · " + spd, true);
+          }
+        }
+      }
+      showDlBar(label, 100, fmtBytes(received) + " · Saving file...", false);
+      blob = new Blob(chunks, { type: r.headers.get("Content-Type") || "application/octet-stream" });
+    } else {
+      blob = await r.blob();
+    }
+    triggerBlobDownload(blob, saveName);
+    setStatus("#file-status", "Downloaded " + esc(saveName) + " (" + fmtBytes(blob.size) + ")", "ok");
+    setTimeout(hideDlBar, 900);
+  } catch (e) {
+    hideDlBar();
+    if (e && e.name === "AbortError") setStatus("#file-status", "Download cancelled.", "");
+    else setStatus("#file-status", esc((e && e.message) || "Download error"), "err");
+  } finally {
+    if (activeDlAbort === ac) activeDlAbort = null;
+  }
+}
+
+async function downloadPathsAsZip(paths, zipName) {
+  if (!paths.length) return;
+  const outName = zipName || "snowdrop-files.zip";
+  await streamDownload("/api/files/download-zip", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ paths })
+  }, outName, "ZIP " + outName);
+}
+
+async function downloadSingleFile(relPath, fileName) {
+  await streamDownload("/api/files/download?path=" + encodeURIComponent(relPath), {}, fileName, fileName);
+}
+
+async function deletePathsWithPin(paths, summary) {
+  let errMsg = "";
+  while (true) {
+    const pin = await askDeletePin(summary, errMsg);
+    if (!pin) return;
+    const r = await authedFetch("/api/files/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ paths, pin })
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.ok) {
+      selectedFiles.clear();
+      setStatus("#file-status", "Deleted " + (j.deleted || paths.length) + " item(s).", "ok");
+      loadFiles();
+      refreshStatus();
+      return;
+    }
+    if (r.status === 403 || r.status === 429) {
+      errMsg = j.error || "Invalid PIN. Check Disc screen.";
+      continue;
+    }
+    setStatus("#file-status", esc(j.error || "Delete failed"), "err");
+    return;
+  }
+}
+
+async function loadFiles() {
+  const dir = normDir($("#file-dir").value);
+  $("#file-dir").value = dir;
+  $("#dir-label").textContent = "/" + dir;
+  $("#file-drop-title").textContent = "Drop files to upload to /" + dir;
+  $("#btn-up-dir").disabled = !dir;
+  selectedFiles.clear();
+  syncSelBar();
+  try {
+    const r = await authedFetch("/api/files?dir=" + encodeURIComponent(dir));
+    if (!r.ok) { $("#files-list").innerHTML = '<li class="item-sub">Cannot read folder.</li>'; return; }
+    const items = await r.json();
+    items.sort((a, b) => (b.is_dir - a.is_dir) || String(a.name).localeCompare(String(b.name)));
     const ul = $("#files-list");
     if (!items.length) { ul.innerHTML = '<li class="item-sub">Empty folder.</li>'; return; }
-    ul.innerHTML = items.map(f => `
-      <li class="list-item">
-        <div class="item-title" style="font-family:var(--mono);font-size:13px;">${f.is_dir ? "[DIR] " : ""}${esc(f.name)}</div>
-        <div class="item-sub">${f.is_dir ? "" : fmtBytes(f.size)}</div>
-      </li>`).join("");
+    ul.innerHTML = items.map(f => {
+      const full = joinPath(dir, f.name);
+      const locked = isProtectedPath(full);
+      const nameHtml = f.is_dir
+        ? `<a href="#" class="link file-name" data-open="${esc(full)}" style="font-weight:600;">[DIR] ${esc(f.name)}</a>`
+        : `<span class="item-title file-name">${esc(f.name)}</span>`;
+      const meta = f.is_dir ? (locked ? "Protected" : "Folder") : fmtBytes(f.size);
+      const dlBtn = f.is_dir
+        ? `<button class="btn ghost sm" data-dlzip="${esc(full)}" data-nm="${esc(f.name)}">Zip</button>`
+        : `<button class="btn ghost sm" data-dl="${esc(full)}" data-nm="${esc(f.name)}">Get</button>`;
+      const acts = locked
+        ? `<div class="file-actions locked-act">${dlBtn}<span class="meta">Protected</span></div>`
+        : `<div class="file-actions">
+             ${dlBtn}
+             <button class="btn ghost sm" data-ren="${esc(full)}" data-nm="${esc(f.name)}">Rename</button>
+             <button class="btn ghost sm" data-mov="${esc(full)}" data-nm="${esc(f.name)}">Move</button>
+             <button class="btn danger" data-rm="${esc(full)}" data-nm="${esc(f.name)}">Delete</button>
+           </div>`;
+      return `<li class="list-item">
+        <div class="file-row-left">
+          <input type="checkbox" class="file-chk" data-sel="${esc(full)}" ${locked ? 'data-locked="1"' : ""}>
+          <div class="file-info">
+            ${nameHtml}
+            <div class="item-sub">${meta}</div>
+          </div>
+        </div>
+        ${acts}
+      </li>`;
+    }).join("");
+
+    ul.querySelectorAll("[data-sel]").forEach(chk => {
+      chk.onchange = () => {
+        if (chk.checked) selectedFiles.add(chk.dataset.sel);
+        else selectedFiles.delete(chk.dataset.sel);
+        syncSelBar();
+      };
+    });
+    ul.querySelectorAll("[data-open]").forEach(a => {
+      a.onclick = e => { e.preventDefault(); $("#file-dir").value = a.dataset.open; loadFiles(); };
+    });
+    ul.querySelectorAll("[data-dl]").forEach(b => {
+      b.onclick = () => downloadSingleFile(b.dataset.dl, b.dataset.nm);
+    });
+    ul.querySelectorAll("[data-dlzip]").forEach(b => {
+      b.onclick = () => downloadPathsAsZip([b.dataset.dlzip], b.dataset.nm + ".zip");
+    });
+    ul.querySelectorAll("[data-ren]").forEach(b => {
+      b.onclick = async () => {
+        const curName = b.dataset.nm;
+        const nn = prompt("Rename '" + curName + "' to:", curName);
+        if (!nn || nn.trim() === curName) return;
+        const clean = nn.trim();
+        if (clean.includes("/") || clean.includes("..")) { setStatus("#file-status", "Invalid name.", "err"); return; }
+        const to = joinPath(dir, clean);
+        const r2 = await authedFetch("/api/files/move", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ from: b.dataset.ren, to })
+        });
+        const j = await r2.json().catch(() => ({}));
+        if (r2.ok && j.ok) { setStatus("#file-status", "Renamed to " + esc(clean), "ok"); loadFiles(); }
+        else setStatus("#file-status", esc(j.error || "Rename failed"), "err");
+      };
+    });
+    ul.querySelectorAll("[data-mov]").forEach(b => {
+      b.onclick = async () => {
+        const dest = prompt("Move '" + b.dataset.nm + "' to folder (empty = root, e.g. ROMs or music):", dir || "ROMs");
+        if (dest === null) return;
+        const to = joinPath(dest, b.dataset.nm);
+        if (to === b.dataset.mov) return;
+        const r2 = await authedFetch("/api/files/move", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ from: b.dataset.mov, to })
+        });
+        const j = await r2.json().catch(() => ({}));
+        if (r2.ok && j.ok) { setStatus("#file-status", "Moved to /" + esc(to), "ok"); loadFiles(); }
+        else setStatus("#file-status", esc(j.error || "Move failed"), "err");
+      };
+    });
+    ul.querySelectorAll("[data-rm]").forEach(b => {
+      b.onclick = () => deletePathsWithPin([b.dataset.rm], "/" + b.dataset.rm);
+    });
   } catch (_) { $("#files-list").innerHTML = '<li class="item-sub">Cannot read folder.</li>'; }
 }
 
+$("#chk-select-all").onchange = e => {
+  const on = e.target.checked;
+  $$("#files-list [data-sel]").forEach(c => {
+    c.checked = on;
+    if (on) selectedFiles.add(c.dataset.sel);
+    else selectedFiles.delete(c.dataset.sel);
+  });
+  syncSelBar();
+};
+$("#btn-sel-clear").onclick = () => {
+  selectedFiles.clear();
+  $$("#files-list [data-sel]").forEach(c => c.checked = false);
+  syncSelBar();
+};
+$("#btn-sel-zip").onclick = () => {
+  const paths = Array.from(selectedFiles);
+  if (!paths.length) return;
+  const dir = normDir($("#file-dir").value);
+  const name = (paths.length === 1 ? paths[0].split("/").pop() : (dir ? dir.split("/").pop() : "snowdrop-files")) + ".zip";
+  downloadPathsAsZip(paths, name);
+};
+$("#btn-sel-move").onclick = async () => {
+  const paths = Array.from(selectedFiles).filter(p => !isProtectedPath(p));
+  if (!paths.length) { setStatus("#file-status", "Selected items are protected.", "err"); return; }
+  const dir = normDir($("#file-dir").value);
+  const dest = prompt("Move " + paths.length + " selected item(s) to folder (empty = root):", dir || "ROMs");
+  if (dest === null) return;
+  const r2 = await authedFetch("/api/files/move-batch", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ paths, dest: normDir(dest) })
+  });
+  const j = await r2.json().catch(() => ({}));
+  if (r2.ok && j.ok) {
+    selectedFiles.clear();
+    setStatus("#file-status", "Moved " + (j.moved || paths.length) + " item(s).", "ok");
+    loadFiles();
+  } else {
+    setStatus("#file-status", esc(j.error || "Batch move failed"), "err");
+  }
+};
+$("#btn-sel-del").onclick = () => {
+  const paths = Array.from(selectedFiles).filter(p => !isProtectedPath(p));
+  if (!paths.length) { setStatus("#file-status", "Selected items are protected.", "err"); return; }
+  const preview = paths.slice(0, 4).map(p => "/" + p).join("\n") + (paths.length > 4 ? "\n+ " + (paths.length - 4) + " more" : "");
+  deletePathsWithPin(paths, paths.length + " item(s):\n" + preview);
+};
+
 async function uploadFiles(fileList) {
-  const dir = $("#file-dir").value.trim() || "music";
+  const dir = normDir($("#file-dir").value);
   for (let i = 0; i < fileList.length; i++) {
     const f = fileList[i];
     setStatus("#file-status", `Uploading (${i + 1}/${fileList.length}): ${esc(f.name)}`, "");
@@ -760,12 +1279,35 @@ fDrop.ondragleave = () => fDrop.classList.remove("over");
 fDrop.ondrop = e => { e.preventDefault(); fDrop.classList.remove("over"); if (e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files); };
 fInp.onchange = () => { if (fInp.files.length) uploadFiles(fInp.files); fInp.value = ""; };
 $("#btn-browse").onclick = loadFiles;
+$("#btn-up-dir").onclick = () => {
+  const d = normDir($("#file-dir").value);
+  const idx = d.lastIndexOf("/");
+  $("#file-dir").value = idx >= 0 ? d.slice(0, idx) : "";
+  loadFiles();
+};
+$("#btn-new-folder").onclick = async () => {
+  const cur = normDir($("#file-dir").value);
+  const name = prompt("New folder name inside /" + cur + ":");
+  if (!name || !name.trim()) return;
+  const clean = name.trim();
+  if (clean.includes("/") || clean.includes("..")) { setStatus("#file-status", "Invalid folder name.", "err"); return; }
+  const target = joinPath(cur, clean);
+  const r = await authedFetch("/api/files/mkdir", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path: target })
+  });
+  const j = await r.json().catch(() => ({}));
+  if (r.ok && j.ok) { setStatus("#file-status", "Created /" + esc(target), "ok"); loadFiles(); }
+  else setStatus("#file-status", esc(j.error || "Could not create folder"), "err");
+};
 $$(".chip").forEach(c => c.onclick = () => { $("#file-dir").value = c.dataset.dir; loadFiles(); });
 
 /* Settings & Self-Update */
 async function loadSettings() {
   try {
-    const s = await (await fetch("/api/settings")).json();
+    const r = await authedFetch("/api/settings");
+    if (!r.ok) return;
+    const s = await r.json();
     $("#th-glacier").classList.toggle("active", s.theme !== "joy");
     $("#th-joy").classList.toggle("active", s.theme === "joy");
     $("#set-exp").checked = !!s.exp_register;
@@ -817,8 +1359,11 @@ $("#upd-input").onchange = async () => {
   $("#upd-input").value = "";
 };
 
-refreshStatus();
-loadApps();
+(async function initApp() {
+  if (!sessionToken) await askPin();
+  refreshStatus();
+  loadApps();
+})();
 </script>
 </body>
 </html>

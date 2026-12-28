@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MIT */
 #ifndef SNOWDROP_APP_MGR_H
 #define SNOWDROP_APP_MGR_H
 
@@ -28,6 +28,19 @@ int app_mgr_preflight_ok(const char *sd_root, char *err_out, size_t cap);
 /* Safely removes <sd_root>/apps/<folder>. Rejects empty, "..", "/"
  * and "snowdrop". Returns 0 on success. */
 int app_mgr_remove_app(const char *sd_root, const char *folder);
+
+/* Lists <sd_root>/<rel_dir> (or <sd_root> when rel_dir is empty) into
+ * ui->files_items sorted folders-first then case-insensitive alpha.
+ * Returns 0 on success. */
+int app_mgr_list_dir(const char *sd_root, const char *rel_dir, sd_ui_state_t *ui);
+
+/* File manager operations. All reject "..", "/", empty names and
+ * protect apps/snowdrop and .snowdrop* paths. Return 0 on success. */
+int app_mgr_fs_mkdir(const char *sd_root, const char *rel_dir, const char *name,
+                     char *err, size_t cap);
+int app_mgr_fs_move(const char *sd_root, const char *from_rel, const char *to_rel,
+                    char *err, size_t cap);
+int app_mgr_fs_delete(const char *sd_root, const char *rel_path, char *err, size_t cap);
 
 /* Background download / update job descriptor. */
 typedef struct {
@@ -67,5 +80,16 @@ int app_mgr_dl_is_active(void);
 /* Copies a snapshot into *out. If finished, joins the worker thread and
  * clears active. Returns 1 if a job was active. */
 int app_mgr_dl_poll(app_mgr_progress_t *out);
+
+/* Starts a background GitHub "snowsky disc" search for query.
+ * Returns 0 on success, non-zero if a search is already running. */
+int app_mgr_search_start(const char *query);
+
+/* 1 while a search is running. */
+int app_mgr_search_is_active(void);
+
+/* Copies search results into ui->search_items/search_count/search_err and
+ * clears ui->search_busy when finished. Returns 1 if a search was active. */
+int app_mgr_search_poll(sd_ui_state_t *ui);
 
 #endif /* SNOWDROP_APP_MGR_H */

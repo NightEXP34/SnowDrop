@@ -1,10 +1,11 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MIT */
 /* SnowDrop app management: store scan, app list, preflight,
  * removal and the background HTTPS downloader/update job. */
 #include "app_mgr.h"
 
 #include <ctype.h>
 #include <dirent.h>
+#include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -78,20 +79,45 @@ void app_mgr_startup_cleanup(const char *sd_root)
 void app_mgr_refresh_store(const char *sd_root, sd_ui_state_t *ui)
 {
     char path[512];
-    if (!sd_root || !ui) return;
+    if (!ui) return;
 
-    ui->store_on_disc[0] = 0;
-    ui->store_on_disc[1] = 0;
+    ui->store_count = 2;
 
-    sd_path_join(path, sizeof(path), sd_root, SD_APP_DIR_NAME "/disc-ssh/app.json");
-    if (sd_path_exists(path)) ui->store_on_disc[0] = 1;
-    if (!ui->store_on_disc[0]) {
-        sd_path_join(path, sizeof(path), sd_root, SD_APP_DIR_NAME "/discssh/app.json");
-        if (sd_path_exists(path)) ui->store_on_disc[0] = 1;
+    sd_store_item_t *a = &ui->store_items[0];
+    sd_str_copy(a->name, sizeof(a->name), "SSH Applet");
+    sd_str_copy(a->author, sizeof(a->author), "linuxct");
+    sd_str_copy(a->version, sizeof(a->version), "v0.2.0");
+    sd_str_copy(a->repo, sizeof(a->repo), "linuxct/snowsky-disc-ssh-applet");
+    sd_str_copy(a->url, sizeof(a->url),
+                "https://github.com/linuxct/snowsky-disc-ssh-applet/releases/download/v0.2.0/disc-ssh.zip");
+    a->icon_kind = 0;
+    a->verified = 1;
+    a->on_disc = 0;
+
+    sd_store_item_t *b = &ui->store_items[1];
+    sd_str_copy(b->name, sizeof(b->name), "DiscTransfer");
+    sd_str_copy(b->author, sizeof(b->author), "JackLiu56");
+    sd_str_copy(b->version, sizeof(b->version), "V0.2.2");
+    sd_str_copy(b->repo, sizeof(b->repo), "JackLiu56/DiscTransfer");
+    sd_str_copy(b->url, sizeof(b->url),
+                "https://github.com/JackLiu56/DiscTransfer/releases/download/V0.2.2/DiscTransfer-V0.2.2-TF.zip");
+    b->icon_kind = 1;
+    b->verified = 1;
+    b->on_disc = 0;
+
+    if (sd_root) {
+        sd_path_join(path, sizeof(path), sd_root, SD_APP_DIR_NAME "/disc-ssh/app.json");
+        if (sd_path_exists(path)) a->on_disc = 1;
+        if (!a->on_disc) {
+            sd_path_join(path, sizeof(path), sd_root, SD_APP_DIR_NAME "/discssh/app.json");
+            if (sd_path_exists(path)) a->on_disc = 1;
+        }
+        sd_path_join(path, sizeof(path), sd_root, SD_APP_DIR_NAME "/disctransfer/app.json");
+        if (sd_path_exists(path)) b->on_disc = 1;
     }
 
-    sd_path_join(path, sizeof(path), sd_root, SD_APP_DIR_NAME "/disctransfer/app.json");
-    if (sd_path_exists(path)) ui->store_on_disc[1] = 1;
+    ui->store_on_disc[0] = a->on_disc;
+    ui->store_on_disc[1] = b->on_disc;
 }
 
 /* ------------------------------------------------------------------ */
@@ -276,6 +302,190 @@ int app_mgr_remove_app(const char *sd_root, const char *folder)
 }
 
 /* ------------------------------------------------------------------ */
+/* on-device file manager                                              */
+/* ------------------------------------------------------------------ */
+
+static int fm_is_protected(const char *rel)
+{
+    if (!rel || !*rel) return 0;
+    if (!strcmp(rel, "apps/snowdrop")) return 1;
+    if (!strncmp(rel, ".snowdrop", 9)) return 1;
+    const char *seg = rel;
+    while (*seg) {
+        const char *slash = strchr(seg, '/');
+        size_t len = slash ? (size_t)(slash - seg) : strlen(seg);
+        if (len == 9 && !strncmp(seg, ".snowdrop", 9)) return 1;
+        if (!slash) break;
+        seg = slash + 1;
+    }
+    return 0;
+}
+
+static int fm_name_ok(const char *name)
+{
+    if (!name || !*name) return 0;
+    if (!strcmp(name, "..") || !strcmp(name, "/")) return 0;
+    if (strchr(name, '/') || strchr(name, '\\')) return 0;
+    if (fm_is_protected(name)) return 0;
+    return 1;
+}
+
+static void fm_join(char *dst, size_t cap, const char *sd_root, const char *rel)
+{
+    if (rel && *rel) snprintf(dst, cap, "%s/%s", sd_root, rel);
+    else snprintf(dst, cap, "%s", sd_root);
+}
+
+int app_mgr_list_dir(const char *sd_root, const char *rel_dir, sd_ui_state_t *ui)
+{
+    if (!sd_root || !ui) return -1;
+    char dir[640];
+    fm_join(dir, sizeof(dir), sd_root, rel_dir);
+    DIR *d = opendir(dir);
+    if (!d) return -1;
+
+    sd_file_item_t items[SD_FILES_MAX];
+    int count = 0;
+    struct dirent *de;
+    while ((de = readdir(d)) != NULL && count < SD_FILES_MAX) {
+        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) continue;
+        if (!strncmp(de->d_name, ".snowdrop", 9)) continue;
+        char full[700];
+        snprintf(full, sizeof(full), "%s/%s", dir, de->d_name);
+        struct stat st;
+        if (stat(full, &st) < 0) continue;
+        sd_str_copy(items[count].name, sizeof(items[count].name), de->d_name);
+        items[count].size = (uint64_t)st.st_size;
+        items[count].is_dir = S_ISDIR(st.st_mode) ? 1 : 0;
+        char rel[320];
+        if (rel_dir && *rel_dir) snprintf(rel, sizeof(rel), "%s/%s", rel_dir, de->d_name);
+        else snprintf(rel, sizeof(rel), "%s", de->d_name);
+        items[count].locked = fm_is_protected(rel) ? 1 : 0;
+        count++;
+    }
+    closedir(d);
+
+    for (int i = 1; i < count; i++) {
+        sd_file_item_t tmp = items[i];
+        int j = i - 1;
+        while (j >= 0 &&
+               ((items[j].is_dir != tmp.is_dir) ||
+                (strcasecmp(items[j].name, tmp.name) > 0))) {
+            items[j + 1] = items[j];
+            j--;
+        }
+        items[j + 1] = tmp;
+    }
+
+    ui->files_count = count;
+    for (int i = 0; i < count; i++) ui->files_items[i] = items[i];
+    if (ui->files_sel >= count) ui->files_sel = count > 0 ? count - 1 : 0;
+    if (ui->files_sel < 0) ui->files_sel = 0;
+    if (ui->files_scroll >= count) ui->files_scroll = count > 0 ? count - 1 : 0;
+    if (ui->files_scroll < 0) ui->files_scroll = 0;
+    return 0;
+}
+
+int app_mgr_fs_mkdir(const char *sd_root, const char *rel_dir, const char *name,
+                     char *err, size_t cap)
+{
+    if (!sd_root || !name || !fm_name_ok(name)) {
+        sd_str_copy(err, cap, "BAD NAME");
+        return -1;
+    }
+    char rel[320];
+    if (rel_dir && *rel_dir) snprintf(rel, sizeof(rel), "%s/%s", rel_dir, name);
+    else snprintf(rel, sizeof(rel), "%s", name);
+    if (fm_is_protected(rel)) {
+        sd_str_copy(err, cap, "PROTECTED PATH");
+        return -1;
+    }
+    char abs[640];
+    fm_join(abs, sizeof(abs), sd_root, rel);
+    struct stat st;
+    if (stat(abs, &st) == 0) {
+        sd_str_copy(err, cap, "ALREADY EXISTS");
+        return -1;
+    }
+    if (mkdir(abs, 0755) < 0) {
+        sd_str_copy(err, cap, "MKDIR FAILED");
+        return -1;
+    }
+    return 0;
+}
+
+int app_mgr_fs_move(const char *sd_root, const char *from_rel, const char *to_rel,
+                    char *err, size_t cap)
+{
+    if (!sd_root || !from_rel || !to_rel || !*from_rel || !*to_rel) {
+        sd_str_copy(err, cap, "BAD PATH");
+        return -1;
+    }
+    if (strstr(from_rel, "..") || strstr(to_rel, "..") ||
+        from_rel[0] == '/' || to_rel[0] == '/') {
+        sd_str_copy(err, cap, "BAD PATH");
+        return -1;
+    }
+    if (fm_is_protected(from_rel) || fm_is_protected(to_rel)) {
+        sd_str_copy(err, cap, "PROTECTED PATH");
+        return -1;
+    }
+    char abs_from[640], abs_to[640];
+    fm_join(abs_from, sizeof(abs_from), sd_root, from_rel);
+    fm_join(abs_to, sizeof(abs_to), sd_root, to_rel);
+    struct stat st;
+    if (stat(abs_from, &st) < 0) {
+        sd_str_copy(err, cap, "NOT FOUND");
+        return -1;
+    }
+    if (stat(abs_to, &st) == 0) {
+        sd_str_copy(err, cap, "ALREADY EXISTS");
+        return -1;
+    }
+    size_t flen = strlen(from_rel);
+    if (!strncmp(to_rel, from_rel, flen) && to_rel[flen] == '/') {
+        sd_str_copy(err, cap, "CANNOT MOVE INTO SELF");
+        return -1;
+    }
+    char parent[640];
+    snprintf(parent, sizeof(parent), "%s", abs_to);
+    char *slash = strrchr(parent, '/');
+    if (slash) *slash = '\0';
+    if (slash && mkdir(parent, 0755) < 0 && errno != EEXIST) {
+        sd_str_copy(err, cap, "MKDIR FAILED");
+        return -1;
+    }
+    if (rename(abs_from, abs_to) < 0) {
+        sd_str_copy(err, cap, "MOVE FAILED");
+        return -1;
+    }
+    return 0;
+}
+
+int app_mgr_fs_delete(const char *sd_root, const char *rel_path, char *err, size_t cap)
+{
+    if (!sd_root || !rel_path || !*rel_path) {
+        sd_str_copy(err, cap, "BAD PATH");
+        return -1;
+    }
+    if (strstr(rel_path, "..") || rel_path[0] == '/') {
+        sd_str_copy(err, cap, "BAD PATH");
+        return -1;
+    }
+    if (fm_is_protected(rel_path)) {
+        sd_str_copy(err, cap, "PROTECTED PATH");
+        return -1;
+    }
+    char abs[640];
+    fm_join(abs, sizeof(abs), sd_root, rel_path);
+    if (sd_rm_rf(abs) < 0) {
+        sd_str_copy(err, cap, "DELETE FAILED");
+        return -1;
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------------------ */
 /* background download / update job                                    */
 /* ------------------------------------------------------------------ */
 
@@ -425,7 +635,7 @@ static void *dl_worker(void *arg)
             g_dl_prog.ok = 0;
             g_dl_prog.finished = 1;
             sd_str_copy(g_dl_prog.msg, sizeof(g_dl_prog.msg),
-                        "Could not resolve latest release");
+                        "No release .zip (prototype?)");
             pthread_mutex_unlock(&g_dl_mtx);
             return NULL;
         }
@@ -565,5 +775,232 @@ int app_mgr_dl_poll(app_mgr_progress_t *out)
     } else {
         pthread_mutex_unlock(&g_dl_mtx);
     }
+    return 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* background GitHub search                                            */
+/* ------------------------------------------------------------------ */
+
+#define SD_SEARCH_JSON_PATH "/tmp/sd_search.json"
+
+static pthread_mutex_t g_search_mtx = PTHREAD_MUTEX_INITIALIZER;
+static char g_search_query[64];
+static sd_search_item_t g_search_items[SD_SEARCH_MAX];
+static int g_search_count;
+static char g_search_err[96];
+static int g_search_active;
+static int g_search_finished;
+static pthread_t g_search_thread;
+static int g_search_thread_alive;
+
+static void search_url_encode(const char *in, char *out, size_t cap)
+{
+    size_t o = 0;
+    for (size_t i = 0; in[i] && o + 4 < cap; i++) {
+        char c = in[i];
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+            (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-') {
+            out[o++] = c;
+        } else if (c == ' ') {
+            out[o++] = '+';
+        }
+    }
+    out[o] = '\0';
+}
+
+/* Parses the GitHub search JSON buffer, appending repos to items.
+ * Returns the number of items added. */
+static int search_parse_items(const char *buf, sd_search_item_t *items, int max)
+{
+    const char *p = strstr(buf, "\"items\"");
+    if (!p) return 0;
+    p = strchr(p, '[');
+    if (!p) return 0;
+    p++;
+
+    int count = 0;
+    while (count < max) {
+        const char *fn = strstr(p, "\"full_name\"");
+        if (!fn) break;
+        fn = strchr(fn, ':');
+        if (!fn) break;
+        fn = strchr(fn, '"');
+        if (!fn) break;
+        const char *fn_end = strchr(fn + 1, '"');
+        if (!fn_end) break;
+
+        /* stargazers_count must belong to this same repo object: search
+         * forward from full_name but stop at the next full_name. */
+        const char *sc = strstr(fn_end, "\"stargazers_count\"");
+        const char *next_fn = strstr(fn_end + 1, "\"full_name\"");
+        int stars = 0;
+        if (sc && (!next_fn || sc < next_fn)) {
+            sc = strchr(sc, ':');
+            if (sc) stars = atoi(sc + 1);
+        }
+
+        char full[96];
+        size_t flen = (size_t)(fn_end - fn - 1);
+        if (flen >= sizeof(full)) flen = sizeof(full) - 1;
+        memcpy(full, fn + 1, flen);
+        full[flen] = '\0';
+
+        const char *slash = strchr(full, '/');
+        sd_search_item_t *it = &items[count];
+        if (slash) {
+            size_t olen = (size_t)(slash - full);
+            if (olen >= sizeof(it->owner)) olen = sizeof(it->owner) - 1;
+            memcpy(it->owner, full, olen);
+            it->owner[olen] = '\0';
+            sd_str_copy(it->name, sizeof(it->name), slash + 1);
+        } else {
+            it->owner[0] = '\0';
+            sd_str_copy(it->name, sizeof(it->name), full);
+        }
+        sd_str_copy(it->full_name, sizeof(it->full_name), full);
+        it->stars = stars;
+        count++;
+
+        p = fn_end + 1;
+    }
+    return count;
+}
+
+static void *search_worker(void *arg)
+{
+    (void)arg;
+    char query[64];
+    char enc[128];
+    char url[320];
+    char err[128];
+
+    pthread_mutex_lock(&g_search_mtx);
+    snprintf(query, sizeof(query), "%s", g_search_query);
+    pthread_mutex_unlock(&g_search_mtx);
+
+    search_url_encode(query, enc, sizeof(enc));
+    int ok = 0;
+    int found = 0;
+
+    snprintf(url, sizeof(url),
+             "https://api.github.com/search/repositories?q=%s+%%22snowsky+disc%%22&sort=stars&per_page=8",
+             enc);
+    if (https_download(url, SD_SEARCH_JSON_PATH, err, sizeof(err)) == 0) {
+        FILE *f = fopen(SD_SEARCH_JSON_PATH, "r");
+        if (f) {
+            char *buf = (char *)malloc(512 * 1024);
+            if (buf) {
+                size_t n = fread(buf, 1, 512 * 1024 - 1, f);
+                buf[n] = '\0';
+                found = search_parse_items(buf, g_search_items, SD_SEARCH_MAX);
+                free(buf);
+            }
+            fclose(f);
+        }
+        unlink(SD_SEARCH_JSON_PATH);
+        ok = 1;
+    }
+
+    if (ok && found == 0) {
+        /* Fallback: broad query, then case-insensitive substring filter. */
+        snprintf(url, sizeof(url),
+                 "https://api.github.com/search/repositories?q=%%22snowsky+disc%%22&sort=updated&per_page=30");
+        if (https_download(url, SD_SEARCH_JSON_PATH, err, sizeof(err)) == 0) {
+            FILE *f = fopen(SD_SEARCH_JSON_PATH, "r");
+            if (f) {
+                char *buf = (char *)malloc(512 * 1024);
+                if (buf) {
+                    size_t n = fread(buf, 1, 512 * 1024 - 1, f);
+                    buf[n] = '\0';
+                    sd_search_item_t tmp[SD_SEARCH_MAX * 4];
+                    int tcount = search_parse_items(buf, tmp, (int)(sizeof(tmp) / sizeof(tmp[0])));
+                    free(buf);
+                    int kept = 0;
+                    for (int i = 0; i < tcount && kept < SD_SEARCH_MAX; i++) {
+                        if (strcasestr(tmp[i].full_name, query) != NULL)
+                            g_search_items[kept++] = tmp[i];
+                    }
+                    found = kept;
+                }
+                fclose(f);
+            }
+            unlink(SD_SEARCH_JSON_PATH);
+        }
+    }
+
+    pthread_mutex_lock(&g_search_mtx);
+    g_search_count = found;
+    if (!ok) {
+        sd_str_copy(g_search_err, sizeof(g_search_err),
+                    err[0] ? err : "Search failed (check Wi-Fi)");
+    } else {
+        g_search_err[0] = '\0';
+    }
+    g_search_finished = 1;
+    pthread_mutex_unlock(&g_search_mtx);
+    return NULL;
+}
+
+int app_mgr_search_start(const char *query)
+{
+    if (!query || !*query) return -1;
+
+    pthread_mutex_lock(&g_search_mtx);
+    if (g_search_active) {
+        pthread_mutex_unlock(&g_search_mtx);
+        return -1;
+    }
+    sd_str_copy(g_search_query, sizeof(g_search_query), query);
+    g_search_count = 0;
+    g_search_err[0] = '\0';
+    g_search_finished = 0;
+    g_search_active = 1;
+
+    if (pthread_create(&g_search_thread, NULL, search_worker, NULL) != 0) {
+        g_search_active = 0;
+        pthread_mutex_unlock(&g_search_mtx);
+        return -1;
+    }
+    g_search_thread_alive = 1;
+    pthread_mutex_unlock(&g_search_mtx);
+    return 0;
+}
+
+int app_mgr_search_is_active(void)
+{
+    pthread_mutex_lock(&g_search_mtx);
+    int active = g_search_active;
+    pthread_mutex_unlock(&g_search_mtx);
+    return active;
+}
+
+int app_mgr_search_poll(sd_ui_state_t *ui)
+{
+    pthread_mutex_lock(&g_search_mtx);
+    if (!g_search_active || !g_search_finished) {
+        pthread_mutex_unlock(&g_search_mtx);
+        return 0;
+    }
+
+    /* finished is true */
+    if (g_search_thread_alive) {
+        g_search_thread_alive = 0;
+        pthread_mutex_unlock(&g_search_mtx);
+        pthread_join(g_search_thread, NULL);
+        pthread_mutex_lock(&g_search_mtx);
+    }
+
+    g_search_active = 0;
+
+    if (ui) {
+        ui->search_count = g_search_count;
+        for (int i = 0; i < g_search_count && i < SD_SEARCH_MAX; i++)
+            ui->search_items[i] = g_search_items[i];
+        sd_str_copy(ui->search_err, sizeof(ui->search_err), g_search_err);
+        ui->search_busy = 0;
+    }
+
+    pthread_mutex_unlock(&g_search_mtx);
     return 1;
 }

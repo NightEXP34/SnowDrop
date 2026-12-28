@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MIT */
 /* Pre-baked anti-aliased JetBrains Mono 8-bit grayscale atlases (11px & 17px). */
 #ifndef SNOWDROP_FONT_AA_H
 #define SNOWDROP_FONT_AA_H

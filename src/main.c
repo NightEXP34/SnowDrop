@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MIT */
 #include "app_mgr.h"
 #include "http_server.h"
 #include "ui_disc.h"
@@ -131,6 +131,8 @@ static int run_screenshot(const char *mode, const char *out_path, sd_theme_t the
     snprintf(ui.app_meta, sizeof(ui.app_meta), "V0.2.2 - Verified");
     ui.app_total = 2;
     ui.app_can_update = 1;
+    app_mgr_refresh_store("/nonexistent", &ui);
+    ui.store_items[1].on_disc = 1;
     ui.store_on_disc[1] = 1;
     ui.done_kind = SD_DONE_NEW_APP;
     snprintf(ui.done_folder, sizeof(ui.done_folder), "disc-ssh");
@@ -138,6 +140,34 @@ static int run_screenshot(const char *mode, const char *out_path, sd_theme_t the
 
     if (strcmp(mode, "menu") == 0) {
         ui.view = SD_VIEW_MENU;
+    } else if (strcmp(mode, "files") == 0 || strcmp(mode, "files-move") == 0 ||
+               strcmp(mode, "file-act") == 0 || strcmp(mode, "files-select") == 0) {
+        ui.files_count = 3;
+        snprintf(ui.files_items[0].name, sizeof(ui.files_items[0].name), "ROMs");
+        ui.files_items[0].is_dir = 1;
+        snprintf(ui.files_items[1].name, sizeof(ui.files_items[1].name), "music");
+        ui.files_items[1].is_dir = 1;
+        snprintf(ui.files_items[2].name, sizeof(ui.files_items[2].name), "Pokemon FireRed.gba");
+        ui.files_items[2].size = 16777216ULL;
+        if (strcmp(mode, "files-move") == 0) {
+            ui.view = SD_VIEW_FILES;
+            ui.files_moving = 1;
+            snprintf(ui.files_move_name, sizeof(ui.files_move_name), "Pokemon FireRed.gba");
+            snprintf(ui.files_move_src, sizeof(ui.files_move_src), "Pokemon FireRed.gba");
+        } else if (strcmp(mode, "file-act") == 0) {
+            ui.view = SD_VIEW_FILE_ACT;
+            snprintf(ui.files_act_name, sizeof(ui.files_act_name), "Pokemon FireRed.gba");
+            ui.files_act_size = 16777216ULL;
+        } else if (strcmp(mode, "files-select") == 0) {
+            ui.view = SD_VIEW_FILES;
+            ui.files_select_mode = 1;
+            ui.files_items[0].selected = 1;
+            ui.files_items[1].selected = 1;
+            ui.files_items[2].locked = 1;
+            ui.files_sel_count = 2;
+        } else {
+            ui.view = SD_VIEW_FILES;
+        }
     } else if (strcmp(mode, "drop") == 0 || strcmp(mode, "ready") == 0) {
         ui.view = SD_VIEW_DROP;
     } else if (strcmp(mode, "qrfull") == 0) {
@@ -154,6 +184,26 @@ static int run_screenshot(const char *mode, const char *out_path, sd_theme_t the
         ui.kbd_hi = 14; /* highlight 'G' */
         snprintf(ui.kbd_prompt, sizeof(ui.kbd_prompt), "INSTALL FROM GITHUB");
         snprintf(ui.kbd_text, sizeof(ui.kbd_text), "linuxct/disc-app");
+    } else if (strcmp(mode, "search") == 0) {
+        ui.view = SD_VIEW_SEARCH;
+        snprintf(ui.search_query, sizeof(ui.search_query), "snowboy");
+        ui.search_count = 3;
+        const char *fn[3] = {"NightEXP34/SnowBoy", "eudj1n/snowsky-disc-doom",
+                             "linuxct/snowsky-disc-ssh-applet"};
+        const int stars[3] = {12, 9, 14};
+        for (int i = 0; i < 3; i++) {
+            snprintf(ui.search_items[i].full_name, sizeof(ui.search_items[i].full_name), "%s", fn[i]);
+            const char *slash = strchr(fn[i], '/');
+            size_t olen = (size_t)(slash - fn[i]);
+            memcpy(ui.search_items[i].owner, fn[i], olen);
+            ui.search_items[i].owner[olen] = '\0';
+            snprintf(ui.search_items[i].name, sizeof(ui.search_items[i].name), "%s", slash + 1);
+            ui.search_items[i].stars = stars[i];
+        }
+    } else if (strcmp(mode, "search-busy") == 0) {
+        ui.view = SD_VIEW_SEARCH;
+        ui.search_busy = 1;
+        snprintf(ui.search_query, sizeof(ui.search_query), "snowboy");
     } else if (strcmp(mode, "transfer") == 0 || strcmp(mode, "uploading") == 0) {
         ui.view = SD_VIEW_TRANSFER;
         ui.transfer_stage = 0;
@@ -236,6 +286,7 @@ static int run_device(const char *sd_override, int port, const char *registry_pa
     char pending_source[24];
     int pending_is_update = 0;
     sd_ui_view_t confirm_return_view = SD_VIEW_STORE;
+    enum { KBD_MODE_REPO = 0, KBD_MODE_MKDIR, KBD_MODE_RENAME } kbd_mode = KBD_MODE_REPO;
     pending_url[0] = '\0';
     pending_repo[0] = '\0';
     pending_cur_tag[0] = '\0';
@@ -309,12 +360,21 @@ static int run_device(const char *sd_override, int port, const char *registry_pa
                         ui.menu_sel = 2; ui.view = SD_VIEW_APPS;
                         app_mgr_refresh_apps(sd_root, &ui);
                     } else if (evt.x >= 186 && evt.x <= 298 && evt.y >= 174 && evt.y <= 260) {
-                        ui.menu_sel = 3; ui.view = SD_VIEW_SETTINGS;
+                        ui.menu_sel = 3; ui.view = SD_VIEW_FILES;
+                        ui.files_dir[0] = '\0';
+                        ui.files_moving = 0;
+                        ui.files_toast[0] = '\0';
+                        ui.files_select_mode = 0;
+                        ui.files_sel_count = 0;
+                        ui.files_delete_multi = 0;
+                        app_mgr_list_dir(sd_root, "", &ui);
+                    } else if ((evt.x - 180) * (evt.x - 180) + (evt.y - 315) * (evt.y - 315) <= 24 * 24) {
+                        ui.menu_sel = 4; ui.view = SD_VIEW_SETTINGS;
                     }
                 } else if (evt.type == DISC_EVT_KEY_UP) {
-                    ui.menu_sel = (ui.menu_sel + 3) % 4;
+                    ui.menu_sel = (ui.menu_sel + 4) % 5;
                 } else if (evt.type == DISC_EVT_KEY_DOWN) {
-                    ui.menu_sel = (ui.menu_sel + 1) % 4;
+                    ui.menu_sel = (ui.menu_sel + 1) % 5;
                 } else if (evt.type == DISC_EVT_KEY_SELECT) {
                     switch (ui.menu_sel) {
                     case 0: ui.view = SD_VIEW_DROP; break;
@@ -326,7 +386,17 @@ static int run_device(const char *sd_override, int port, const char *registry_pa
                         ui.view = SD_VIEW_APPS;
                         app_mgr_refresh_apps(sd_root, &ui);
                         break;
-                    case 3: ui.view = SD_VIEW_SETTINGS; break;
+                    case 3:
+                        ui.view = SD_VIEW_FILES;
+                        ui.files_dir[0] = '\0';
+                        ui.files_moving = 0;
+                        ui.files_toast[0] = '\0';
+                        ui.files_select_mode = 0;
+                        ui.files_sel_count = 0;
+                        ui.files_delete_multi = 0;
+                        app_mgr_list_dir(sd_root, "", &ui);
+                        break;
+                    case 4: ui.view = SD_VIEW_SETTINGS; break;
                     }
                 } else if (evt.type == DISC_EVT_SWIPE_RIGHT || evt.type == DISC_EVT_KEY_BACK) {
                     ui.confirm_mode = SD_CONFIRM_EXIT;
@@ -364,115 +434,112 @@ static int run_device(const char *sd_override, int port, const char *registry_pa
                     ui.view = SD_VIEW_DROP;
                 }
                 break;
-            case SD_VIEW_STORE:
+            case SD_VIEW_STORE: {
+                int total_tiles = ui.store_count + 1;
+                int max_scroll = total_tiles > 4 ? ((total_tiles - 1) / 2 - 1) * 2 : 0;
                 if (evt.type == DISC_EVT_TAP) {
-                    if (evt.x >= 56 && evt.x <= 304 && evt.y >= 76 && evt.y <= 134) {
-                        /* Row 0: SSH Applet */
-                        ui.store_sel = 0;
-                        snprintf(ui.confirm_title, sizeof(ui.confirm_title), "SSH Applet");
-                        snprintf(pending_url, sizeof(pending_url),
-                                 "https://github.com/linuxct/snowsky-disc-ssh-applet/releases/download/v0.2.0/disc-ssh.zip");
-                        snprintf(pending_repo, sizeof(pending_repo), "linuxct/snowsky-disc-ssh-applet");
-                        snprintf(pending_pinned_tag, sizeof(pending_pinned_tag), "v0.2.0");
-                        snprintf(pending_source, sizeof(pending_source), "verified");
-                        pending_is_update = 0;
-                        confirm_return_view = SD_VIEW_STORE;
-                        if (ui.store_on_disc[0]) {
-                            ui.confirm_mode = SD_CONFIRM_REINSTALL;
-                            ui.confirm_sel = 1;
-                            snprintf(ui.confirm_sub, sizeof(ui.confirm_sub), "Already on SD (v0.2.0)");
-                        } else {
-                            ui.confirm_mode = SD_CONFIRM_DOWNLOAD;
-                            ui.confirm_sel = 0;
-                            snprintf(ui.confirm_sub, sizeof(ui.confirm_sub), "v0.2.0 - linuxct");
+                    static const int tx[4] = {60, 186, 60, 186};
+                    static const int ty[4] = {74, 74, 172, 172};
+                    for (int slot = 0; slot < 4; slot++) {
+                        if (evt.x >= tx[slot] && evt.x <= tx[slot] + 114 &&
+                            evt.y >= ty[slot] && evt.y <= ty[slot] + 88) {
+                            int idx = ui.store_scroll + slot;
+                            if (idx < ui.store_count) {
+                                const sd_store_item_t *it = &ui.store_items[idx];
+                                ui.store_sel = idx;
+                                snprintf(ui.confirm_title, sizeof(ui.confirm_title), "%s", it->name);
+                                snprintf(pending_url, sizeof(pending_url), "%s", it->url);
+                                snprintf(pending_repo, sizeof(pending_repo), "%s", it->repo);
+                                snprintf(pending_pinned_tag, sizeof(pending_pinned_tag), "%s", it->version);
+                                snprintf(pending_source, sizeof(pending_source), "verified");
+                                pending_is_update = 0;
+                                confirm_return_view = SD_VIEW_STORE;
+                                if (it->on_disc) {
+                                    ui.confirm_mode = SD_CONFIRM_REINSTALL;
+                                    ui.confirm_sel = 1;
+                                    snprintf(ui.confirm_sub, sizeof(ui.confirm_sub),
+                                             "Already on SD (%s)", it->version);
+                                } else {
+                                    ui.confirm_mode = SD_CONFIRM_DOWNLOAD;
+                                    ui.confirm_sel = 0;
+                                    snprintf(ui.confirm_sub, sizeof(ui.confirm_sub),
+                                             "%s - %s", it->version, it->author);
+                                }
+                                ui.confirm_verified = 1;
+                                ui.view = SD_VIEW_CONFIRM;
+                            } else if (idx == ui.store_count) {
+                                ui.store_sel = idx;
+                                kbd_mode = KBD_MODE_REPO;
+                                ui.view = SD_VIEW_KEYBOARD;
+                                ui.kbd_sym = 0;
+                                ui.kbd_hi = -1;
+                                snprintf(ui.kbd_prompt, sizeof(ui.kbd_prompt), "ADD APPS");
+                                ui.kbd_text[0] = '\0';
+                                ui.kbd_hint[0] = '\0';
+                            }
+                            break;
                         }
-                        ui.confirm_verified = 1;
-                        ui.view = SD_VIEW_CONFIRM;
-                    } else if (evt.x >= 44 && evt.x <= 316 && evt.y >= 144 && evt.y <= 202) {
-                        /* Row 1: DiscTransfer */
-                        ui.store_sel = 1;
-                        snprintf(ui.confirm_title, sizeof(ui.confirm_title), "DiscTransfer");
-                        snprintf(pending_url, sizeof(pending_url),
-                                 "https://github.com/JackLiu56/DiscTransfer/releases/download/V0.2.2/DiscTransfer-V0.2.2-TF.zip");
-                        snprintf(pending_repo, sizeof(pending_repo), "JackLiu56/DiscTransfer");
-                        snprintf(pending_pinned_tag, sizeof(pending_pinned_tag), "V0.2.2");
-                        snprintf(pending_source, sizeof(pending_source), "verified");
-                        pending_is_update = 0;
-                        confirm_return_view = SD_VIEW_STORE;
-                        if (ui.store_on_disc[1]) {
-                            ui.confirm_mode = SD_CONFIRM_REINSTALL;
-                            ui.confirm_sel = 1;
-                            snprintf(ui.confirm_sub, sizeof(ui.confirm_sub), "Already on SD (V0.2.2)");
-                        } else {
-                            ui.confirm_mode = SD_CONFIRM_DOWNLOAD;
-                            ui.confirm_sel = 0;
-                            snprintf(ui.confirm_sub, sizeof(ui.confirm_sub), "V0.2.2 - JackLiu56");
-                        }
-                        ui.confirm_verified = 1;
-                        ui.view = SD_VIEW_CONFIRM;
-                    } else if (evt.x >= 56 && evt.x <= 304 && evt.y >= 212 && evt.y <= 270) {
-                        /* Row 2: + Custom Repo */
-                        ui.store_sel = 2; ui.view = SD_VIEW_KEYBOARD;
-                        ui.kbd_sym = 0; ui.kbd_hi = -1;
-                        snprintf(ui.kbd_prompt, sizeof(ui.kbd_prompt), "GITHUB REPO");
-                        ui.kbd_text[0] = '\0';
                     }
                 } else if (evt.type == DISC_EVT_KEY_UP) {
-                    ui.store_sel = (ui.store_sel + 2) % 3;
+                    ui.store_sel = (ui.store_sel + total_tiles - 1) % total_tiles;
+                    if (ui.store_sel < ui.store_scroll) ui.store_scroll = ui.store_sel;
+                    else if (ui.store_sel >= ui.store_scroll + 2 && ui.store_scroll < max_scroll)
+                        ui.store_scroll += 2;
                 } else if (evt.type == DISC_EVT_KEY_DOWN) {
-                    ui.store_sel = (ui.store_sel + 1) % 3;
+                    ui.store_sel = (ui.store_sel + 1) % total_tiles;
+                    if (ui.store_sel >= ui.store_scroll + 2)
+                        ui.store_scroll = ui.store_sel - (ui.store_sel % 2 == 0 ? 0 : 1);
+                    else if (ui.store_sel < ui.store_scroll)
+                        ui.store_scroll = ui.store_sel;
                 } else if (evt.type == DISC_EVT_KEY_SELECT) {
-                    if (ui.store_sel == 0) {
-                        snprintf(ui.confirm_title, sizeof(ui.confirm_title), "SSH Applet");
-                        snprintf(pending_url, sizeof(pending_url),
-                                 "https://github.com/linuxct/snowsky-disc-ssh-applet/releases/download/v0.2.0/disc-ssh.zip");
-                        snprintf(pending_repo, sizeof(pending_repo), "linuxct/snowsky-disc-ssh-applet");
-                        snprintf(pending_pinned_tag, sizeof(pending_pinned_tag), "v0.2.0");
+                    if (ui.store_sel < ui.store_count) {
+                        const sd_store_item_t *it = &ui.store_items[ui.store_sel];
+                        snprintf(ui.confirm_title, sizeof(ui.confirm_title), "%s", it->name);
+                        snprintf(pending_url, sizeof(pending_url), "%s", it->url);
+                        snprintf(pending_repo, sizeof(pending_repo), "%s", it->repo);
+                        snprintf(pending_pinned_tag, sizeof(pending_pinned_tag), "%s", it->version);
                         snprintf(pending_source, sizeof(pending_source), "verified");
                         pending_is_update = 0;
                         confirm_return_view = SD_VIEW_STORE;
-                        if (ui.store_on_disc[0]) {
+                        if (it->on_disc) {
                             ui.confirm_mode = SD_CONFIRM_REINSTALL;
                             ui.confirm_sel = 1;
-                            snprintf(ui.confirm_sub, sizeof(ui.confirm_sub), "Already on SD (v0.2.0)");
+                            snprintf(ui.confirm_sub, sizeof(ui.confirm_sub),
+                                     "Already on SD (%s)", it->version);
                         } else {
                             ui.confirm_mode = SD_CONFIRM_DOWNLOAD;
                             ui.confirm_sel = 0;
-                            snprintf(ui.confirm_sub, sizeof(ui.confirm_sub), "v0.2.0 - linuxct");
-                        }
-                        ui.confirm_verified = 1;
-                        ui.view = SD_VIEW_CONFIRM;
-                    } else if (ui.store_sel == 1) {
-                        snprintf(ui.confirm_title, sizeof(ui.confirm_title), "DiscTransfer");
-                        snprintf(pending_url, sizeof(pending_url),
-                                 "https://github.com/JackLiu56/DiscTransfer/releases/download/V0.2.2/DiscTransfer-V0.2.2-TF.zip");
-                        snprintf(pending_repo, sizeof(pending_repo), "JackLiu56/DiscTransfer");
-                        snprintf(pending_pinned_tag, sizeof(pending_pinned_tag), "V0.2.2");
-                        snprintf(pending_source, sizeof(pending_source), "verified");
-                        pending_is_update = 0;
-                        confirm_return_view = SD_VIEW_STORE;
-                        if (ui.store_on_disc[1]) {
-                            ui.confirm_mode = SD_CONFIRM_REINSTALL;
-                            ui.confirm_sel = 1;
-                            snprintf(ui.confirm_sub, sizeof(ui.confirm_sub), "Already on SD (V0.2.2)");
-                        } else {
-                            ui.confirm_mode = SD_CONFIRM_DOWNLOAD;
-                            ui.confirm_sel = 0;
-                            snprintf(ui.confirm_sub, sizeof(ui.confirm_sub), "V0.2.2 - JackLiu56");
+                            snprintf(ui.confirm_sub, sizeof(ui.confirm_sub),
+                                     "%s - %s", it->version, it->author);
                         }
                         ui.confirm_verified = 1;
                         ui.view = SD_VIEW_CONFIRM;
                     } else {
+                        kbd_mode = KBD_MODE_REPO;
                         ui.view = SD_VIEW_KEYBOARD;
-                        ui.kbd_sym = 0; ui.kbd_hi = -1;
-                        snprintf(ui.kbd_prompt, sizeof(ui.kbd_prompt), "GITHUB REPO");
+                        ui.kbd_sym = 0;
+                        ui.kbd_hi = -1;
+                        snprintf(ui.kbd_prompt, sizeof(ui.kbd_prompt), "ADD APPS");
                         ui.kbd_text[0] = '\0';
+                        ui.kbd_hint[0] = '\0';
                     }
-                } else if (evt.type == DISC_EVT_SWIPE_RIGHT || evt.type == DISC_EVT_SWIPE_DOWN ||
-                           evt.type == DISC_EVT_KEY_BACK) {
+                } else if (evt.type == DISC_EVT_SWIPE_UP) {
+                    if (ui.store_scroll < max_scroll) {
+                        ui.store_scroll += 2;
+                        if (ui.store_scroll > max_scroll) ui.store_scroll = max_scroll;
+                    }
+                } else if (evt.type == DISC_EVT_SWIPE_DOWN) {
+                    if (ui.store_scroll > 0) {
+                        ui.store_scroll -= 2;
+                        if (ui.store_scroll < 0) ui.store_scroll = 0;
+                    } else {
+                        ui.view = SD_VIEW_MENU;
+                    }
+                } else if (evt.type == DISC_EVT_SWIPE_RIGHT || evt.type == DISC_EVT_KEY_BACK) {
                     ui.view = SD_VIEW_MENU;
                 }
                 break;
+            }
             case SD_VIEW_APPS:
                 if (evt.type == DISC_EVT_SWIPE_LEFT || evt.type == DISC_EVT_KEY_DOWN) {
                     if (ui.app_total > 0) {
@@ -600,46 +667,379 @@ static int run_device(const char *sd_override, int port, const char *registry_pa
                             ui.kbd_text[len] = ch;
                             ui.kbd_text[len + 1] = '\0';
                         }
+                        ui.kbd_hint[0] = '\0';
                     } else if (kind == 2) {
                         size_t len = strlen(ui.kbd_text);
                         if (len > 0) ui.kbd_text[len - 1] = '\0';
+                        ui.kbd_hint[0] = '\0';
                     } else if (kind == 3) {
                         ui.kbd_sym = !ui.kbd_sym;
                     } else if (kind == 4) {
-                        /* GO: validate repo path and go to confirm. */
-                        if (ui.kbd_text[0] != '\0' && strchr(ui.kbd_text, '/') != NULL) {
-                            int valid = 1;
-                            for (size_t i = 0; ui.kbd_text[i]; i++) {
-                                char c = ui.kbd_text[i];
+                        /* GO: repo path -> confirm, keyword -> search. */
+                        char trimmed[64];
+                        const char *s = ui.kbd_text;
+                        while (*s == ' ') s++;
+                        size_t tl = strlen(s);
+                        while (tl > 0 && s[tl - 1] == ' ') tl--;
+                        if (tl >= sizeof(trimmed)) tl = sizeof(trimmed) - 1;
+                        memcpy(trimmed, s, tl);
+                        trimmed[tl] = '\0';
+
+                        if (kbd_mode == KBD_MODE_MKDIR || kbd_mode == KBD_MODE_RENAME) {
+                            int ok = trimmed[0] != '\0' && strchr(trimmed, '/') == NULL &&
+                                     strstr(trimmed, "..") == NULL;
+                            if (!ok) {
+                                snprintf(ui.kbd_hint, sizeof(ui.kbd_hint),
+                                         "INVALID FOLDER NAME");
+                            } else if (kbd_mode == KBD_MODE_MKDIR) {
+                                char err[128];
+                                if (app_mgr_fs_mkdir(sd_root, ui.files_dir, trimmed, err,
+                                                     sizeof(err)) == 0) {
+                                    app_mgr_list_dir(sd_root, ui.files_dir, &ui);
+                                    snprintf(ui.files_toast, sizeof(ui.files_toast),
+                                             "FOLDER CREATED");
+                                    ui.view = SD_VIEW_FILES;
+                                } else {
+                                    snprintf(ui.kbd_hint, sizeof(ui.kbd_hint), "%s",
+                                             err[0] ? err : "INVALID FOLDER NAME");
+                                }
+                            } else {
+                                char from_rel[220];
+                                char to_rel[220];
+                                char err[128];
+                                if (ui.files_dir[0])
+                                    snprintf(from_rel, sizeof(from_rel), "%s/%s",
+                                             ui.files_dir, ui.files_act_name);
+                                else
+                                    snprintf(from_rel, sizeof(from_rel), "%s",
+                                             ui.files_act_name);
+                                if (ui.files_dir[0])
+                                    snprintf(to_rel, sizeof(to_rel), "%s/%s",
+                                             ui.files_dir, trimmed);
+                                else
+                                    snprintf(to_rel, sizeof(to_rel), "%s", trimmed);
+                                if (app_mgr_fs_move(sd_root, from_rel, to_rel, err,
+                                                    sizeof(err)) == 0) {
+                                    app_mgr_list_dir(sd_root, ui.files_dir, &ui);
+                                    snprintf(ui.files_toast, sizeof(ui.files_toast),
+                                             "RENAMED");
+                                    ui.view = SD_VIEW_FILES;
+                                } else {
+                                    snprintf(ui.kbd_hint, sizeof(ui.kbd_hint), "%s",
+                                             err[0] ? err : "INVALID FOLDER NAME");
+                                }
+                            }
+                        } else if (trimmed[0] == '\0') {
+                            snprintf(ui.kbd_hint, sizeof(ui.kbd_hint),
+                                     "TYPE OWNER/REPO OR KEYWORD");
+                        } else if (strchr(trimmed, '/') != NULL) {
+                            const char *slash = strchr(trimmed, '/');
+                            int valid = (slash != trimmed && slash[1] != '\0');
+                            for (size_t i = 0; valid && trimmed[i]; i++) {
+                                char c = trimmed[i];
                                 if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
                                       (c >= '0' && c <= '9') || c == '.' || c == '_' ||
                                       c == '/' || c == '-')) {
                                     valid = 0;
-                                    break;
                                 }
                             }
-                            if (valid) {
-                                snprintf(ui.confirm_title, sizeof(ui.confirm_title), "%s", ui.kbd_text);
+                            if (!valid) {
+                                snprintf(ui.kbd_hint, sizeof(ui.kbd_hint),
+                                         "USE FORMAT OWNER/REPO");
+                            } else {
+                                snprintf(ui.confirm_title, sizeof(ui.confirm_title), "%s", trimmed);
                                 snprintf(ui.confirm_sub, sizeof(ui.confirm_sub), "Latest GitHub Release");
                                 ui.confirm_mode = SD_CONFIRM_DOWNLOAD;
                                 ui.confirm_verified = 0;
                                 ui.confirm_sel = 0;
                                 pending_url[0] = '\0';
-                                snprintf(pending_repo, sizeof(pending_repo), "%s", ui.kbd_text);
+                                snprintf(pending_repo, sizeof(pending_repo), "%s", trimmed);
                                 pending_pinned_tag[0] = '\0';
                                 snprintf(pending_source, sizeof(pending_source), "github");
                                 pending_is_update = 0;
-                                confirm_return_view = SD_VIEW_STORE;
+                                confirm_return_view = SD_VIEW_KEYBOARD;
                                 ui.view = SD_VIEW_CONFIRM;
                             }
+                        } else {
+                            snprintf(ui.search_query, sizeof(ui.search_query), "%s", trimmed);
+                            ui.search_busy = 1;
+                            ui.search_count = 0;
+                            ui.search_sel = 0;
+                            ui.search_scroll = 0;
+                            ui.search_err[0] = '\0';
+                            app_mgr_search_start(trimmed);
+                            ui.view = SD_VIEW_SEARCH;
                         }
                     }
                 } else if (evt.type == DISC_EVT_SWIPE_RIGHT || evt.type == DISC_EVT_SWIPE_DOWN ||
                            evt.type == DISC_EVT_KEY_BACK) {
-                    ui.view = SD_VIEW_STORE;
+                    if (kbd_mode == KBD_MODE_MKDIR)
+                        ui.view = SD_VIEW_FILES;
+                    else if (kbd_mode == KBD_MODE_RENAME)
+                        ui.view = SD_VIEW_FILE_ACT;
+                    else
+                        ui.view = SD_VIEW_STORE;
                 }
                 break;
             }
+            case SD_VIEW_FILES: {
+                static const int ys[3] = {78, 138, 198};
+                static const int xs[3] = {56, 44, 56};
+                static const int ws[3] = {248, 272, 248};
+                if (evt.type == DISC_EVT_TAP) {
+                    if (evt.y >= 260 && evt.y <= 296) {
+                        if (ui.files_select_mode == 1) {
+                            if (evt.x >= 66 && evt.x <= 196) {
+                                if (ui.files_sel_count == 0) {
+                                    for (int i = 0; i < ui.files_count; i++) {
+                                        if (!ui.files_items[i].locked)
+                                            ui.files_items[i].selected = 1;
+                                    }
+                                    ui.files_sel_count = 0;
+                                    for (int i = 0; i < ui.files_count; i++)
+                                        if (ui.files_items[i].selected && !ui.files_items[i].locked)
+                                            ui.files_sel_count++;
+                                } else {
+                                    ui.confirm_mode = SD_CONFIRM_DELETE_FILE;
+                                    ui.files_delete_multi = 1;
+                                    ui.confirm_sel = 1;
+                                    snprintf(ui.confirm_title, sizeof(ui.confirm_title),
+                                             "DELETE %d ITEMS?", ui.files_sel_count);
+                                    snprintf(ui.confirm_sub, sizeof(ui.confirm_sub), "/%s",
+                                             ui.files_dir);
+                                    confirm_return_view = SD_VIEW_FILES;
+                                    ui.view = SD_VIEW_CONFIRM;
+                                }
+                            } else if (evt.x >= 204 && evt.x <= 294) {
+                                ui.files_select_mode = 0;
+                                for (int i = 0; i < ui.files_count; i++)
+                                    ui.files_items[i].selected = 0;
+                                ui.files_sel_count = 0;
+                                ui.files_toast[0] = '\0';
+                            }
+                        } else if (ui.files_moving) {
+                            if (evt.x >= 72 && evt.x <= 196) {
+                                char to_rel[220];
+                                char err[128];
+                                if (ui.files_dir[0])
+                                    snprintf(to_rel, sizeof(to_rel), "%s/%s",
+                                             ui.files_dir, ui.files_move_name);
+                                else
+                                    snprintf(to_rel, sizeof(to_rel), "%s",
+                                             ui.files_move_name);
+                                app_mgr_fs_move(sd_root, ui.files_move_src, to_rel, err,
+                                                sizeof(err));
+                                ui.files_moving = 0;
+                                snprintf(ui.files_toast, sizeof(ui.files_toast), "%s",
+                                         err[0] ? err : "MOVED!");
+                                app_mgr_list_dir(sd_root, ui.files_dir, &ui);
+                            } else if (evt.x >= 204 && evt.x <= 288) {
+                                ui.files_moving = 0;
+                                ui.files_toast[0] = '\0';
+                            }
+                        } else if (!ui.files_select_mode) {
+                            if (evt.x >= 66 && evt.x <= 174) {
+                                ui.files_select_mode = 1;
+                                for (int i = 0; i < ui.files_count; i++)
+                                    ui.files_items[i].selected = 0;
+                                ui.files_sel_count = 0;
+                                ui.files_toast[0] = '\0';
+                            } else if (evt.x >= 182 && evt.x <= 294) {
+                                kbd_mode = KBD_MODE_MKDIR;
+                                ui.kbd_sym = 0;
+                                ui.kbd_hi = -1;
+                                snprintf(ui.kbd_prompt, sizeof(ui.kbd_prompt), "NEW FOLDER");
+                                ui.kbd_text[0] = '\0';
+                                ui.kbd_hint[0] = '\0';
+                                ui.view = SD_VIEW_KEYBOARD;
+                            }
+                        }
+                    } else {
+                        for (int i = 0; i < 3; i++) {
+                            if (evt.x >= xs[i] && evt.x <= xs[i] + ws[i] &&
+                                evt.y >= ys[i] && evt.y <= ys[i] + 52) {
+                                int idx = ui.files_scroll + i;
+                                if (idx < ui.files_count) {
+                                    sd_file_item_t *it = &ui.files_items[idx];
+                                    if (ui.files_select_mode == 1) {
+                                        if (!it->locked) {
+                                            it->selected = !it->selected;
+                                            ui.files_sel_count = 0;
+                                            for (int j = 0; j < ui.files_count; j++)
+                                                if (ui.files_items[j].selected && !ui.files_items[j].locked)
+                                                    ui.files_sel_count++;
+                                        } else {
+                                            snprintf(ui.files_toast, sizeof(ui.files_toast),
+                                                     "PROTECTED");
+                                        }
+                                        break;
+                                    }
+                                    ui.files_sel = idx;
+                                    ui.files_toast[0] = '\0';
+                                    if (it->is_dir) {
+                                        if (!ui.files_moving && evt.x >= xs[i] + ws[i] - 46) {
+                                            snprintf(ui.files_act_name, sizeof(ui.files_act_name),
+                                                     "%s", it->name);
+                                            ui.files_act_size = it->size;
+                                            ui.files_act_is_dir = it->is_dir;
+                                            ui.files_act_locked = it->locked;
+                                            ui.view = SD_VIEW_FILE_ACT;
+                                        } else {
+                                            if (ui.files_dir[0])
+                                                snprintf(ui.files_dir, sizeof(ui.files_dir),
+                                                         "%s/%s", ui.files_dir, it->name);
+                                            else
+                                                snprintf(ui.files_dir, sizeof(ui.files_dir),
+                                                         "%s", it->name);
+                                            ui.files_sel = 0;
+                                            ui.files_scroll = 0;
+                                            ui.files_select_mode = 0;
+                                            ui.files_sel_count = 0;
+                                            ui.files_delete_multi = 0;
+                                            app_mgr_list_dir(sd_root, ui.files_dir, &ui);
+                                        }
+                                    } else if (!ui.files_moving) {
+                                        snprintf(ui.files_act_name, sizeof(ui.files_act_name),
+                                                 "%s", it->name);
+                                        ui.files_act_size = it->size;
+                                        ui.files_act_is_dir = it->is_dir;
+                                        ui.files_act_locked = it->locked;
+                                        ui.view = SD_VIEW_FILE_ACT;
+                                    }
+                                }
+                                break;
+                            }
+                        }
+                    }
+                } else if (evt.type == DISC_EVT_SWIPE_UP || evt.type == DISC_EVT_KEY_DOWN) {
+                    if (ui.files_sel < ui.files_count - 1) ui.files_sel++;
+                    if (ui.files_sel >= ui.files_scroll + 3) ui.files_scroll++;
+                } else if (evt.type == DISC_EVT_SWIPE_DOWN || evt.type == DISC_EVT_KEY_UP) {
+                    if (ui.files_sel > 0) ui.files_sel--;
+                    if (ui.files_sel < ui.files_scroll) ui.files_scroll = ui.files_sel;
+                } else if (evt.type == DISC_EVT_SWIPE_RIGHT || evt.type == DISC_EVT_KEY_BACK) {
+                    if (ui.files_select_mode == 1) {
+                        for (int i = 0; i < ui.files_count; i++)
+                            ui.files_items[i].selected = 0;
+                        ui.files_select_mode = 0;
+                        ui.files_sel_count = 0;
+                    } else if (ui.files_dir[0]) {
+                        char *slash = strrchr(ui.files_dir, '/');
+                        if (slash) *slash = '\0';
+                        else ui.files_dir[0] = '\0';
+                        ui.files_select_mode = 0;
+                        ui.files_sel_count = 0;
+                        ui.files_delete_multi = 0;
+                        app_mgr_list_dir(sd_root, ui.files_dir, &ui);
+                    } else {
+                        ui.files_moving = 0;
+                        ui.files_select_mode = 0;
+                        ui.files_sel_count = 0;
+                        ui.files_delete_multi = 0;
+                        ui.view = SD_VIEW_MENU;
+                    }
+                }
+                break;
+            }
+            case SD_VIEW_FILE_ACT:
+                if (evt.type == DISC_EVT_TAP && !ui.files_act_locked) {
+                    if (evt.x >= 52 && evt.x <= 174 && evt.y >= 184 && evt.y <= 224) {
+                        kbd_mode = KBD_MODE_RENAME;
+                        ui.kbd_sym = 0;
+                        ui.kbd_hi = -1;
+                        snprintf(ui.kbd_prompt, sizeof(ui.kbd_prompt), "RENAME");
+                        snprintf(ui.kbd_text, sizeof(ui.kbd_text), "%s", ui.files_act_name);
+                        ui.kbd_hint[0] = '\0';
+                        ui.view = SD_VIEW_KEYBOARD;
+                    } else if (evt.x >= 186 && evt.x <= 308 && evt.y >= 184 && evt.y <= 224) {
+                        if (ui.files_dir[0])
+                            snprintf(ui.files_move_src, sizeof(ui.files_move_src), "%s/%s",
+                                     ui.files_dir, ui.files_act_name);
+                        else
+                            snprintf(ui.files_move_src, sizeof(ui.files_move_src), "%s",
+                                     ui.files_act_name);
+                        snprintf(ui.files_move_name, sizeof(ui.files_move_name), "%s",
+                                 ui.files_act_name);
+                        ui.files_moving = 1;
+                        ui.files_toast[0] = '\0';
+                        ui.view = SD_VIEW_FILES;
+                    } else if (evt.x >= 96 && evt.x <= 264 && evt.y >= 236 && evt.y <= 274) {
+                        ui.files_delete_multi = 0;
+                        ui.confirm_mode = SD_CONFIRM_DELETE_FILE;
+                        ui.confirm_sel = 1;
+                        snprintf(ui.confirm_title, sizeof(ui.confirm_title), "%s",
+                                 ui.files_act_name);
+                        snprintf(ui.confirm_sub, sizeof(ui.confirm_sub), "/%s", ui.files_dir);
+                        confirm_return_view = SD_VIEW_FILE_ACT;
+                        ui.view = SD_VIEW_CONFIRM;
+                    }
+                } else if (evt.type == DISC_EVT_SWIPE_RIGHT || evt.type == DISC_EVT_KEY_BACK) {
+                    ui.view = SD_VIEW_FILES;
+                }
+                break;
+            case SD_VIEW_SEARCH:
+                if (ui.search_busy) {
+                    if (evt.type == DISC_EVT_SWIPE_RIGHT || evt.type == DISC_EVT_KEY_BACK)
+                        ui.view = SD_VIEW_KEYBOARD;
+                } else if (ui.search_count == 0) {
+                    if (evt.type == DISC_EVT_TAP || evt.type == DISC_EVT_SWIPE_RIGHT ||
+                        evt.type == DISC_EVT_KEY_BACK)
+                        ui.view = SD_VIEW_KEYBOARD;
+                } else {
+                    static const int ys[3] = {76, 138, 200};
+                    static const int xs[3] = {56, 44, 56};
+                    static const int ws[3] = {248, 272, 248};
+                    if (evt.type == DISC_EVT_TAP) {
+                        for (int i = 0; i < 3; i++) {
+                            if (evt.x >= xs[i] && evt.x <= xs[i] + ws[i] &&
+                                evt.y >= ys[i] && evt.y <= ys[i] + 54) {
+                                int idx = ui.search_scroll + i;
+                                if (idx < ui.search_count) {
+                                    const sd_search_item_t *it = &ui.search_items[idx];
+                                    ui.search_sel = idx;
+                                    snprintf(ui.confirm_title, sizeof(ui.confirm_title), "%s", it->name);
+                                    snprintf(ui.confirm_sub, sizeof(ui.confirm_sub), "%s", it->full_name);
+                                    ui.confirm_mode = SD_CONFIRM_DOWNLOAD;
+                                    ui.confirm_verified = 0;
+                                    ui.confirm_sel = 0;
+                                    pending_url[0] = '\0';
+                                    snprintf(pending_repo, sizeof(pending_repo), "%s", it->full_name);
+                                    pending_pinned_tag[0] = '\0';
+                                    snprintf(pending_source, sizeof(pending_source), "github");
+                                    pending_is_update = 0;
+                                    confirm_return_view = SD_VIEW_SEARCH;
+                                    ui.view = SD_VIEW_CONFIRM;
+                                }
+                                break;
+                            }
+                        }
+                    } else if (evt.type == DISC_EVT_SWIPE_UP || evt.type == DISC_EVT_KEY_DOWN) {
+                        if (ui.search_sel < ui.search_count - 1) ui.search_sel++;
+                        if (ui.search_sel >= ui.search_scroll + 3) ui.search_scroll++;
+                    } else if (evt.type == DISC_EVT_SWIPE_DOWN || evt.type == DISC_EVT_KEY_UP) {
+                        if (ui.search_sel > 0) ui.search_sel--;
+                        if (ui.search_sel < ui.search_scroll) ui.search_scroll = ui.search_sel;
+                    } else if (evt.type == DISC_EVT_KEY_SELECT) {
+                        if (ui.search_sel < ui.search_count) {
+                            const sd_search_item_t *it = &ui.search_items[ui.search_sel];
+                            snprintf(ui.confirm_title, sizeof(ui.confirm_title), "%s", it->name);
+                            snprintf(ui.confirm_sub, sizeof(ui.confirm_sub), "%s", it->full_name);
+                            ui.confirm_mode = SD_CONFIRM_DOWNLOAD;
+                            ui.confirm_verified = 0;
+                            ui.confirm_sel = 0;
+                            pending_url[0] = '\0';
+                            snprintf(pending_repo, sizeof(pending_repo), "%s", it->full_name);
+                            pending_pinned_tag[0] = '\0';
+                            snprintf(pending_source, sizeof(pending_source), "github");
+                            pending_is_update = 0;
+                            confirm_return_view = SD_VIEW_SEARCH;
+                            ui.view = SD_VIEW_CONFIRM;
+                        }
+                    } else if (evt.type == DISC_EVT_SWIPE_RIGHT || evt.type == DISC_EVT_KEY_BACK) {
+                        ui.view = SD_VIEW_KEYBOARD;
+                    }
+                }
+                break;
             case SD_VIEW_CONFIRM:
                 if (evt.type == DISC_EVT_TAP) {
                     if (evt.x >= 50 && evt.x <= 174 && evt.y >= 206 && evt.y <= 250) {
@@ -657,6 +1057,46 @@ static int run_device(const char *sd_override, int port, const char *registry_pa
                             ui.app_idx = 0;
                             app_mgr_refresh_apps(sd_root, &ui);
                             ui.view = SD_VIEW_DONE;
+                            break;
+                        }
+                        if (ui.confirm_mode == SD_CONFIRM_DELETE_FILE) {
+                            if (ui.files_delete_multi) {
+                                int deleted = 0;
+                                for (int i = 0; i < ui.files_count; i++) {
+                                    sd_file_item_t *it = &ui.files_items[i];
+                                    if (it->selected && !it->locked) {
+                                        char rel[220];
+                                        char err[128];
+                                        if (ui.files_dir[0])
+                                            snprintf(rel, sizeof(rel), "%s/%s",
+                                                     ui.files_dir, it->name);
+                                        else
+                                            snprintf(rel, sizeof(rel), "%s", it->name);
+                                        app_mgr_fs_delete(sd_root, rel, err, sizeof(err));
+                                        deleted++;
+                                    }
+                                }
+                                ui.files_select_mode = 0;
+                                ui.files_sel_count = 0;
+                                ui.files_delete_multi = 0;
+                                app_mgr_list_dir(sd_root, ui.files_dir, &ui);
+                                snprintf(ui.files_toast, sizeof(ui.files_toast),
+                                         "DELETED %d ITEMS", deleted);
+                                ui.view = SD_VIEW_FILES;
+                            } else {
+                                char rel[220];
+                                char err[128];
+                                if (ui.files_dir[0])
+                                    snprintf(rel, sizeof(rel), "%s/%s", ui.files_dir,
+                                             ui.confirm_title);
+                                else
+                                    snprintf(rel, sizeof(rel), "%s", ui.confirm_title);
+                                app_mgr_fs_delete(sd_root, rel, err, sizeof(err));
+                                app_mgr_list_dir(sd_root, ui.files_dir, &ui);
+                                snprintf(ui.files_toast, sizeof(ui.files_toast), "%s",
+                                         err[0] ? err : "DELETED");
+                                ui.view = SD_VIEW_FILES;
+                            }
                             break;
                         }
                         /* DOWNLOAD / REINSTALL / UPDATE */
@@ -705,6 +1145,46 @@ static int run_device(const char *sd_override, int port, const char *registry_pa
                             ui.view = SD_VIEW_DONE;
                             break;
                         }
+                        if (ui.confirm_mode == SD_CONFIRM_DELETE_FILE) {
+                            if (ui.files_delete_multi) {
+                                int deleted = 0;
+                                for (int i = 0; i < ui.files_count; i++) {
+                                    sd_file_item_t *it = &ui.files_items[i];
+                                    if (it->selected && !it->locked) {
+                                        char rel[220];
+                                        char err[128];
+                                        if (ui.files_dir[0])
+                                            snprintf(rel, sizeof(rel), "%s/%s",
+                                                     ui.files_dir, it->name);
+                                        else
+                                            snprintf(rel, sizeof(rel), "%s", it->name);
+                                        app_mgr_fs_delete(sd_root, rel, err, sizeof(err));
+                                        deleted++;
+                                    }
+                                }
+                                ui.files_select_mode = 0;
+                                ui.files_sel_count = 0;
+                                ui.files_delete_multi = 0;
+                                app_mgr_list_dir(sd_root, ui.files_dir, &ui);
+                                snprintf(ui.files_toast, sizeof(ui.files_toast),
+                                         "DELETED %d ITEMS", deleted);
+                                ui.view = SD_VIEW_FILES;
+                            } else {
+                                char rel[220];
+                                char err[128];
+                                if (ui.files_dir[0])
+                                    snprintf(rel, sizeof(rel), "%s/%s", ui.files_dir,
+                                             ui.confirm_title);
+                                else
+                                    snprintf(rel, sizeof(rel), "%s", ui.confirm_title);
+                                app_mgr_fs_delete(sd_root, rel, err, sizeof(err));
+                                app_mgr_list_dir(sd_root, ui.files_dir, &ui);
+                                snprintf(ui.files_toast, sizeof(ui.files_toast), "%s",
+                                         err[0] ? err : "DELETED");
+                                ui.view = SD_VIEW_FILES;
+                            }
+                            break;
+                        }
                         char pre_err[128];
                         if (!app_mgr_preflight_ok(sd_root, pre_err, sizeof(pre_err))) {
                             snprintf(local_event, sizeof(local_event), "%s", pre_err);
@@ -737,6 +1217,11 @@ static int run_device(const char *sd_override, int port, const char *registry_pa
             default:
                 break;
             }
+        }
+
+        if (app_mgr_search_is_active() && app_mgr_search_poll(&ui)) {
+            dirty = 1;
+            force_draw = 1;
         }
 
         /* --- Sync server status --- */
@@ -772,7 +1257,7 @@ static int run_device(const char *sd_override, int port, const char *registry_pa
         }
         if (use_local_event && ui.view == SD_VIEW_MENU)
             use_local_event = 0;
-        if (ui.srv.mode == SD_MODE_UPLOADING)
+        if (ui.srv.mode == SD_MODE_UPLOADING || ui.srv.mode == SD_MODE_DOWNLOADING)
             use_local_event = 0;
 
         if (now - last_battery >= 5000) {
@@ -790,12 +1275,17 @@ static int run_device(const char *sd_override, int port, const char *registry_pa
             switch (ui.srv.mode) {
             case SD_MODE_UPLOADING:
                 ui.view = SD_VIEW_TRANSFER; ui.transfer_stage = 0; break;
+            case SD_MODE_DOWNLOADING:
+                ui.view = SD_VIEW_TRANSFER; ui.transfer_stage = 1; break;
             case SD_MODE_EXTRACTING:
                 ui.view = SD_VIEW_TRANSFER; ui.transfer_stage = 1; break;
             case SD_MODE_DONE:
                 ui.view = SD_VIEW_DONE; break;
             case SD_MODE_ERROR:
                 ui.view = SD_VIEW_ERROR; break;
+            case SD_MODE_READY:
+                if (last_srv_mode == SD_MODE_DOWNLOADING) ui.view = SD_VIEW_DROP;
+                break;
             default:
                 break;
             }

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 #ifndef DISC_HW_STUB_H
 #define DISC_HW_STUB_H
 

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MIT */
 #ifndef SNOWDROP_UI_DISC_H
 #define SNOWDROP_UI_DISC_H
 
@@ -12,19 +12,53 @@ typedef enum {
     SD_VIEW_QR_FULL,
     SD_VIEW_STORE,
     SD_VIEW_APPS,
+    SD_VIEW_FILES,
+    SD_VIEW_FILE_ACT,
     SD_VIEW_SETTINGS,
     SD_VIEW_KEYBOARD,
+    SD_VIEW_SEARCH,
     SD_VIEW_CONFIRM,
     SD_VIEW_TRANSFER,
     SD_VIEW_DONE,
     SD_VIEW_ERROR
 } sd_ui_view_t;
 
+#define SD_STORE_MAX  16
+#define SD_SEARCH_MAX 8
+#define SD_FILES_MAX  64
+
+typedef struct {
+    char name[48];
+    uint64_t size;
+    uint8_t is_dir;
+    uint8_t locked;
+    uint8_t selected;
+} sd_file_item_t;
+
+typedef struct {
+    char name[32];
+    char author[24];
+    char version[16];
+    char repo[96];
+    char url[256];
+    uint8_t icon_kind;   /* 0=terminal/SSH, 1=transfer, 2=gamepad, 3=box */
+    uint8_t verified;
+    uint8_t on_disc;
+} sd_store_item_t;
+
+typedef struct {
+    char full_name[96];  /* owner/repo */
+    char name[36];       /* repo short name */
+    char owner[28];      /* owner */
+    int stars;
+} sd_search_item_t;
+
 typedef enum {
     SD_CONFIRM_DOWNLOAD = 0,  /* New app from STORE */
     SD_CONFIRM_REINSTALL,     /* Already on SD -> REINSTALL / CANCEL */
     SD_CONFIRM_UPDATE,        /* Update from MY APPS / SETUP */
     SD_CONFIRM_REMOVE,        /* Delete from MY APPS */
+    SD_CONFIRM_DELETE_FILE,   /* Delete file/folder from FILES */
     SD_CONFIRM_EXIT           /* Exit from MENU */
 } sd_confirm_mode_t;
 
@@ -38,16 +72,43 @@ typedef enum {
 
 typedef struct {
     sd_ui_view_t view;
-    int menu_sel;        /* 0=DROP, 1=STORE, 2=APPS, 3=SETTINGS */
-    int store_sel;       /* 0..2 */
-    int store_on_disc[2];/* 1 if verified app already exists in /apps */
+    int menu_sel;        /* 0=DROP, 1=STORE, 2=APPS, 3=FILES, 4=SETUP dot */
+    int store_sel;       /* 0..store_count (last = + ADD APPS) */
+    int store_scroll;    /* first visible tile index (multiple of 2) */
+    int store_count;     /* number of catalog apps (excluding + ADD APPS) */
+    sd_store_item_t store_items[SD_STORE_MAX];
+    int store_on_disc[2];/* legacy alias kept synced for slots 0..1 */
     int settings_sel;    /* 0=Theme, 1=Self-Update */
     int app_idx;         /* active app index in APPS manager */
+    char files_dir[160]; /* current relative dir in FILES ("" = SD root) */
+    int files_count;
+    int files_sel;
+    int files_scroll;
+    sd_file_item_t files_items[SD_FILES_MAX];
+    int files_moving;          /* 1 while picking destination folder */
+    int files_select_mode;     /* 1 while multi-selecting files/folders */
+    int files_sel_count;       /* count of checked items in current dir */
+    int files_delete_multi;    /* 1 when SD_CONFIRM_DELETE_FILE deletes checked items */
+    char files_move_src[220];  /* relative path of item being moved */
+    char files_move_name[48];
+    char files_act_name[48];   /* active item in SD_VIEW_FILE_ACT */
+    uint64_t files_act_size;
+    uint8_t files_act_is_dir;
+    uint8_t files_act_locked;
+    char files_toast[48];
     int transfer_stage;  /* 0=RX, 1=UNZIP, 2=VERIFY */
     int kbd_sym;         /* 0=QWERTY letters, 1=123 symbols */
     int kbd_hi;          /* highlighted key index (-1 = none) */
-    char kbd_prompt[32]; /* e.g. "GITHUB REPO" */
+    char kbd_prompt[32]; /* e.g. "ADD APPS" */
     char kbd_text[64];   /* current input text */
+    char kbd_hint[48];   /* optional inline validation/tip message */
+    int search_busy;     /* 1 while GitHub search request is running */
+    int search_count;    /* 0..SD_SEARCH_MAX */
+    int search_sel;      /* selected result index */
+    int search_scroll;   /* top visible result row */
+    char search_query[64];
+    char search_err[96];
+    sd_search_item_t search_items[SD_SEARCH_MAX];
     char confirm_title[48];
     char confirm_sub[48];
     int confirm_verified;       /* 1=verified, 0=unaudited */

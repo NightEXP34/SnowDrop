@@ -1,10 +1,10 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MIT */
 #ifndef HTTP_SERVER_H
 #define HTTP_SERVER_H
 
 #include <stdint.h>
 
-#define SNOWDROP_VERSION "0.1.0"
+#define SNOWDROP_VERSION "0.1.1"
 
 typedef enum {
     SD_THEME_GLACIER = 0,
@@ -14,6 +14,7 @@ typedef enum {
 typedef enum {
     SD_MODE_READY = 0,
     SD_MODE_UPLOADING,
+    SD_MODE_DOWNLOADING,
     SD_MODE_EXTRACTING,
     SD_MODE_DONE,
     SD_MODE_ERROR

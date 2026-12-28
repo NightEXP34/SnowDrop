@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MIT */
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #endif
@@ -524,6 +524,54 @@ static void draw_icon_gear(uint32_t *px, float cx, float cy, uint32_t col)
     fill_circle(px, cx, cy, 2.4f, col);
 }
 
+static void draw_icon_term(uint32_t *px, float cx, float cy, uint32_t col)
+{
+    /* Minimalist >_ terminal emblem for SSH / CLI tools */
+    draw_capsule(px, cx - 6.0f, cy - 4.5f, cx - 1.5f, cy, 1.3f, col);
+    draw_capsule(px, cx - 6.0f, cy + 4.5f, cx - 1.5f, cy, 1.3f, col);
+    draw_capsule(px, cx + 1.0f, cy + 4.2f, cx + 6.5f, cy + 4.2f, 1.3f, col);
+}
+
+static void draw_icon_sync(uint32_t *px, float cx, float cy, uint32_t col)
+{
+    /* Bi-directional transfer arrows */
+    draw_capsule(px, cx - 6.5f, cy - 3.0f, cx + 6.0f, cy - 3.0f, 1.2f, col);
+    draw_capsule(px, cx + 3.0f, cy - 6.0f, cx + 6.5f, cy - 3.0f, 1.2f, col);
+    draw_capsule(px, cx + 3.0f, cy,        cx + 6.5f, cy - 3.0f, 1.2f, col);
+    draw_capsule(px, cx - 6.0f, cy + 3.5f, cx + 6.5f, cy + 3.5f, 1.2f, col);
+    draw_capsule(px, cx - 3.0f, cy + 0.5f, cx - 6.5f, cy + 3.5f, 1.2f, col);
+    draw_capsule(px, cx - 3.0f, cy + 6.5f, cx - 6.5f, cy + 3.5f, 1.2f, col);
+}
+
+static void draw_icon_plus(uint32_t *px, float cx, float cy, float s, uint32_t col)
+{
+    draw_capsule(px, cx - s, cy, cx + s, cy, 1.6f, col);
+    draw_capsule(px, cx, cy - s, cx, cy + s, 1.6f, col);
+}
+
+static void draw_icon_search(uint32_t *px, float cx, float cy, uint32_t col)
+{
+    stroke_circle(px, cx - 2.5f, cy - 2.5f, 7.0f, 2.0f, col);
+    draw_capsule(px, cx + 2.5f, cy + 2.5f, cx + 8.5f, cy + 8.5f, 1.8f, col);
+}
+
+static void draw_icon_folder(uint32_t *px, float cx, float cy, uint32_t col, uint32_t bg)
+{
+    /* Classic tabbed folder silhouette */
+    fill_rrect(px, (int)(cx - 10), (int)(cy - 8), 9, 4, 1.5f, col);
+    stroke_rrect(px, (int)(cx - 10), (int)(cy - 5), 20, 14, 3.0f, 1.8f, col);
+    fill_rrect(px, (int)(cx - 8), (int)(cy - 3), 16, 10, 1.5f, bg);
+    draw_capsule(px, cx - 6.0f, cy - 5.0f, cx + 8.0f, cy - 5.0f, 0.9f, col);
+}
+
+static void draw_icon_file(uint32_t *px, float cx, float cy, uint32_t col)
+{
+    /* Clean document outline with corner fold & text lines */
+    stroke_rrect(px, (int)(cx - 7), (int)(cy - 9), 14, 18, 2.5f, 1.6f, col);
+    draw_capsule(px, cx - 3.5f, cy - 2.5f, cx + 3.5f, cy - 2.5f, 1.0f, col);
+    draw_capsule(px, cx - 3.5f, cy + 2.5f, cx + 2.0f, cy + 2.5f, 1.0f, col);
+}
+
 /* ---------- Precomputed Background LUT per Theme ---------- */
 
 static void init_bg_lut(sd_theme_t theme)
@@ -637,8 +685,8 @@ static void screen_menu(uint32_t *px, const sd_ui_state_t *ui, const sd_pal_t *p
 
     static const int tx[4] = { 62, 186, 62, 186 };
     static const int ty[4] = { 76, 76, 174, 174 };
-    static const char *labels[4] = { "DROP", "STORE", "MY APPS", "SETUP" };
-    static const char *subs[4]   = { "WEB & FILES", "GET APPS", "MANAGE", "THEME / OTA" };
+    static const char *labels[4] = { "DROP", "STORE", "MY APPS", "FILES" };
+    static const char *subs[4]   = { "WEB & PIN", "GET APPS", "MANAGE", "SD FOLDER" };
     uint32_t acc[4] = { p->primary, p->secondary, p->ok, p->warn };
 
     for (int i = 0; i < 4; i++) {
@@ -653,7 +701,7 @@ static void screen_menu(uint32_t *px, const sd_ui_state_t *ui, const sd_pal_t *p
         if (i == 0) draw_icon_drop(px, icx, icy, acc[i]);
         else if (i == 1) draw_icon_store(px, icx, icy, acc[i], bg);
         else if (i == 2) draw_icon_apps(px, icx, icy, acc[i]);
-        else draw_icon_gear(px, icx, icy, acc[i]);
+        else draw_icon_folder(px, icx, icy, acc[i], bg);
 
         if (i == 2 && ui->srv.apps_count > 0) {
             fill_circle(px, x + w - 16.0f, y + 16.0f, 8.5f, p->ok_bg);
@@ -671,8 +719,16 @@ static void screen_menu(uint32_t *px, const sd_ui_state_t *ui, const sd_pal_t *p
     fmt_bytes(ui->srv.sd_free, free_s, sizeof(free_s));
     snprintf(foot, sizeof(foot), "%s FREE  -  v%s", free_s,
              ui->srv.version[0] ? ui->srv.version : SNOWDROP_VERSION);
-    draw_text_c(px, 180, 276, foot, 1, p->muted, 1);
-    draw_text_c(px, 180, 298, "TAP TILE  -  SWIPE EXIT", 1, p->dim, 1);
+    draw_text_c(px, 180, 272, foot, 1, p->muted, 1);
+
+    /* Bottom-center circular SETUP gear dot (r=19px, thumb-friendly & balanced) */
+    int gsel = (ui->menu_sel == 4);
+    int gprs = ui_pressed_in(ui, 158, 294, 44, 44);
+    uint32_t gbg = gprs ? press_dim(p->card_hi) : (gsel ? p->card_hi : p->card);
+    fill_circle(px, 180.0f, 315.0f, 19.0f, gbg);
+    stroke_circle(px, 180.0f, 315.0f, 19.0f, (gsel || gprs) ? 1.8f : 1.2f,
+                  (gsel || gprs) ? p->primary : p->border);
+    draw_icon_gear(px, 180.0f, 315.0f, (gsel || gprs) ? p->primary : p->muted);
 }
 
 /* ---------- Screen 2: DROP (QR Hub) ---------- */
@@ -739,49 +795,110 @@ static void screen_qr_full(uint32_t *px, const sd_ui_state_t *ui, const sd_pal_t
     draw_text_c(px, 180, 316, "TAP ANYWHERE TO CLOSE", 1, p->dim, 1);
 }
 
-/* ---------- Screen 4: STORE (Verified Catalog) ---------- */
+/* ---------- Screen 4: STORE (2x2 Scrollable Grid + Dynamic ADD APPS) ---------- */
 
 static void screen_store(uint32_t *px, const sd_ui_state_t *ui, const sd_pal_t *p)
 {
+    int app_cnt = ui->store_count;
+    if (app_cnt < 0) app_cnt = 0;
+    if (app_cnt > SD_STORE_MAX) app_cnt = SD_STORE_MAX;
+    int total_tiles = app_cnt + 1; /* last tile is always + ADD APPS */
+
+    int scroll = ui->store_scroll;
+    if (scroll < 0) scroll = 0;
+    if (scroll % 2 != 0) scroll -= 1;
+    int max_scroll = total_tiles > 4 ? ((total_tiles - 1) / 2 - 1) * 2 : 0;
+    if (max_scroll < 0) max_scroll = 0;
+    if (scroll > max_scroll) scroll = max_scroll;
+
+    float arc_frac = (total_tiles > 4 && max_scroll > 0)
+                         ? 0.25f + 0.65f * ((float)scroll / (float)max_scroll)
+                         : 0.35f;
     stroke_circle(px, CX, CY, 165.0f, 6.0f, p->track);
-    ring_arc(px, 165.0f, 6.0f, 0.35f, p->secondary, p->secondary_glow);
-    draw_header(px, "CATALOG", &ui->srv, p);
+    ring_arc(px, 165.0f, 6.0f, arc_frac, p->secondary, p->secondary_glow);
+    draw_header(px, "STORE", &ui->srv, p);
 
-    static const char *names[3] = { "SSH Applet", "DiscTransfer", "+ Custom Repo" };
-    static const char *metas[3] = { "linuxct - Dropbear SSH", "JackLiu56 - Wi-Fi SFTP", "Enter owner/repo on Disc" };
-    static const int ys[3] = { 76, 144, 212 };
-    static const int xs[3] = { 56, 44, 56 };
-    static const int ws[3] = { 248, 272, 248 };
+    static const int tx[4] = { 60, 186, 60, 186 };
+    static const int ty[4] = { 74, 74, 172, 172 };
+    const int tw = 114, th = 88;
 
-    for (int i = 0; i < 3; i++) {
-        int sel = (ui->store_sel == i);
-        int x = xs[i], y = ys[i], w = ws[i], h = 58;
-        int prs = ui_pressed_in(ui, x, y, w, h);
-        uint32_t bg = prs ? press_dim(p->card_hi) : (sel ? p->card_hi : p->card);
-        fill_rrect(px, x, y, w, h, 14.0f, bg);
-        stroke_rrect(px, x, y, w, h, 14.0f, (sel || prs) ? 1.6f : 1.0f, (sel || prs) ? p->secondary : p->border);
+    for (int slot = 0; slot < 4; slot++) {
+        int idx = scroll + slot;
+        if (idx >= total_tiles) break;
 
-        draw_text(px, x + 14, y + 14, names[i], 1, p->text, 1);
+        int x = tx[slot], y = ty[slot];
+        int sel = (ui->store_sel == idx);
+        int prs = ui_pressed_in(ui, x, y, tw, th);
 
-        if (i < 2) {
-            int on_disc = ui->store_on_disc[i] != 0;
-            int bw = on_disc ? 58 : 62, bx = x + w - bw - 12;
-            fill_rrect(px, bx, y + 10, bw, 16, 8.0f, on_disc ? p->card_hi : p->ok_bg);
-            stroke_rrect(px, bx, y + 10, bw, 16, 8.0f, 1.0f, on_disc ? p->primary : p->ok);
-            draw_text_c(px, bx + bw / 2, y + 14, on_disc ? "ON DISC" : "VERIFIED", 1,
-                        on_disc ? p->primary : p->ok_text, 0);
-        } else {
-            int bw = 52, bx = x + w - bw - 12;
-            fill_rrect(px, bx, y + 10, bw, 16, 8.0f, p->card_hi);
-            stroke_rrect(px, bx, y + 10, bw, 16, 8.0f, 1.0f, p->primary);
-            draw_text_c(px, bx + bw / 2, y + 14, "SEARCH", 1, p->primary, 0);
+        if (idx == app_cnt) {
+            /* Dynamic "+ ADD APPS" tile (always sits right after the last catalog app) */
+            uint32_t bg = prs ? press_dim(p->card_hi) : (sel ? p->card_hi : p->card);
+            fill_rrect(px, x, y, tw, th, 18.0f, bg);
+            stroke_rrect(px, x, y, tw, th, 18.0f, (sel || prs) ? 1.8f : 1.3f,
+                         (sel || prs) ? p->primary : p->secondary);
+
+            fill_circle(px, x + tw * 0.5f, y + 30.0f, 14.5f, p->card_hi);
+            stroke_circle(px, x + tw * 0.5f, y + 30.0f, 14.5f, 1.4f, p->primary);
+            draw_icon_plus(px, x + tw * 0.5f, y + 30.0f, 6.5f, p->primary);
+
+            draw_text_c(px, x + tw / 2, y + 53, "ADD APPS", 1, p->text, 1);
+            draw_text_c(px, x + tw / 2, y + 69, "SEARCH / REPO", 1, p->primary, 0);
+            continue;
         }
 
-        draw_text(px, x + 14, y + 36, metas[i], 1, p->muted, 1);
+        const sd_store_item_t *it = &ui->store_items[idx];
+        uint32_t acc = (it->icon_kind == 0) ? p->secondary : p->primary;
+        uint32_t bg = prs ? press_dim(p->card_hi) : (sel ? p->card_hi : p->card);
+        fill_rrect(px, x, y, tw, th, 18.0f, bg);
+        stroke_rrect(px, x, y, tw, th, 18.0f, (sel || prs) ? 1.8f : 1.0f,
+                     (sel || prs) ? acc : p->border);
+
+        /* Top-left mini category badge */
+        fill_rrect(px, x + 12, y + 12, 26, 26, 8.0f, p->card_hi);
+        stroke_rrect(px, x + 12, y + 12, 26, 26, 8.0f, 1.0f, acc);
+        if (it->icon_kind == 0)
+            draw_icon_term(px, x + 25.0f, y + 25.0f, acc);
+        else if (it->icon_kind == 1)
+            draw_icon_sync(px, x + 25.0f, y + 25.0f, acc);
+        else
+            draw_icon_apps(px, x + 25.0f, y + 25.0f, acc);
+
+        /* Top-right status pill: ON SD or compact verified checkmark */
+        if (it->on_disc) {
+            fill_rrect(px, x + tw - 48, y + 16, 38, 16, 8.0f, p->card_hi);
+            stroke_rrect(px, x + tw - 48, y + 16, 38, 16, 8.0f, 1.0f, p->primary);
+            draw_text_c(px, x + tw - 29, y + 20, "ON SD", 1, p->primary, 0);
+        } else if (it->verified) {
+            fill_circle(px, x + tw - 21.0f, y + 24.0f, 9.0f, p->ok_bg);
+            stroke_circle(px, x + tw - 21.0f, y + 24.0f, 9.0f, 1.1f, p->ok);
+            draw_check(px, x + tw - 21.0f, y + 24.0f, 9.5f, p->ok);
+        }
+
+        /* App title (clipped cleanly to fit 114px card) */
+        char nm[16];
+        snprintf(nm, sizeof(nm), "%s", it->name[0] ? it->name : "App");
+        if (strlen(nm) > 13) { nm[11] = '.'; nm[12] = '.'; nm[13] = '\0'; }
+        draw_text(px, x + 12, y + 48, nm, 1, p->text, 0);
+
+        /* Compact version + author line */
+        char sub[20];
+        if (it->version[0])
+            snprintf(sub, sizeof(sub), "%s", it->version);
+        else
+            snprintf(sub, sizeof(sub), "%s", it->author);
+        draw_text(px, x + 12, y + 66, sub, 1, sel ? acc : p->muted, 1);
     }
 
-    draw_text_c(px, 180, 282, "TAP APP TO DOWNLOAD TO SD", 1, p->dim, 1);
-    draw_text_c(px, 180, 304, "SWIPE RIGHT TO BACK", 1, p->dim, 1);
+    if (total_tiles > 4) {
+        int cur_row = scroll / 2 + 1;
+        int total_rows = (total_tiles + 1) / 2;
+        char pg[40];
+        snprintf(pg, sizeof(pg), "SWIPE U/D  -  ROW %d/%d", cur_row, total_rows);
+        draw_text_c(px, 180, 276, pg, 1, p->muted, 1);
+    } else {
+        draw_text_c(px, 180, 276, "TAP APP OR ADD FROM GITHUB", 1, p->muted, 1);
+    }
+    draw_text_c(px, 180, 298, "SWIPE RIGHT TO BACK", 1, p->dim, 1);
 }
 
 /* ---------- Screen 5: APPS (Manage / Update / Remove) ---------- */
@@ -838,6 +955,213 @@ static void screen_apps(uint32_t *px, const sd_ui_state_t *ui, const sd_pal_t *p
     }
 
     draw_text_c(px, 180, 298, "SWIPE L/R  -  RIGHT BACK", 1, p->dim, 1);
+}
+
+/* ---------- Screen 5B: ON-DEVICE FILE & FOLDER MANAGER ---------- */
+
+static void screen_files(uint32_t *px, const sd_ui_state_t *ui, const sd_pal_t *p)
+{
+    int moving = ui->files_moving != 0;
+    int selmode = (!moving && ui->files_select_mode != 0);
+    uint32_t accent = moving ? p->primary : (selmode ? p->err : p->primary);
+    stroke_circle(px, CX, CY, 165.0f, 3.0f, p->track);
+    if (moving || selmode)
+        ring_arc(px, 165.0f, 3.0f, 0.55f, accent, 0);
+    draw_header(px, moving ? "MOVE TO" : (selmode ? "SELECT" : "FILES"), &ui->srv, p);
+
+    /* Path / Move / Select banner at y=55..73 */
+    char pbuf[48];
+    if (moving) {
+        snprintf(pbuf, sizeof(pbuf), "MOVE: %s", ui->files_move_name);
+        if (strlen(pbuf) > 26) { pbuf[24] = '.'; pbuf[25] = '.'; pbuf[26] = '\0'; }
+    } else if (selmode) {
+        snprintf(pbuf, sizeof(pbuf), "%d SELECTED  -  TAP ITEMS", ui->files_sel_count);
+    } else if (ui->files_dir[0]) {
+        snprintf(pbuf, sizeof(pbuf), "/%s", ui->files_dir);
+        if (strlen(pbuf) > 26) {
+            char tail[28];
+            snprintf(tail, sizeof(tail), "..%s", pbuf + strlen(pbuf) - 23);
+            snprintf(pbuf, sizeof(pbuf), "%s", tail);
+        }
+    } else {
+        snprintf(pbuf, sizeof(pbuf), "/ (microSD root)");
+    }
+    draw_text_c(px, 180, 58, pbuf, 1,
+                moving ? p->primary : (selmode ? p->err_text : p->muted), 0);
+
+    static const int ys[3] = { 78, 138, 198 };
+    static const int xs[3] = { 56, 44, 56 };
+    static const int ws[3] = { 248, 272, 248 };
+
+    if (ui->files_count <= 0) {
+        fill_rrect(px, 60, 126, 240, 76, 10.0f, p->card);
+        stroke_rrect(px, 60, 126, 240, 76, 10.0f, 1.0f, p->border);
+        draw_icon_folder(px, 180.0f, 150.0f, p->dim, p->card);
+        draw_text_c(px, 180, 174, "EMPTY FOLDER", 1, p->muted, 1);
+    } else {
+        int scroll = ui->files_scroll;
+        if (scroll < 0) scroll = 0;
+        if (ui->files_count > 3 && scroll > ui->files_count - 3)
+            scroll = ui->files_count - 3;
+
+        for (int i = 0; i < 3; i++) {
+            int idx = scroll + i;
+            if (idx >= ui->files_count) break;
+            const sd_file_item_t *it = &ui->files_items[idx];
+            int x = xs[i], y = ys[i], w = ws[i], h = 52;
+            int sel = (ui->files_sel == idx);
+            int chk = (selmode && it->selected && !it->locked);
+            int prs = ui_pressed_in(ui, x, y, w, h);
+
+            uint32_t bg = prs ? press_dim(p->card_hi)
+                              : (chk ? p->err_bg : (sel ? p->card_hi : p->card));
+            uint32_t bd = chk ? p->err : ((sel || prs) ? p->primary : p->border);
+            fill_rrect(px, x, y, w, h, 10.0f, bg);
+            stroke_rrect(px, x, y, w, h, 10.0f, (chk || sel || prs) ? 1.5f : 1.0f, bd);
+
+            if (selmode) {
+                /* Multi-select checkbox on left */
+                int cbx = x + 12, cby = y + 17;
+                if (it->locked) {
+                    fill_rrect(px, cbx, cby, 18, 18, 4.0f, p->card);
+                    stroke_rrect(px, cbx, cby, 18, 18, 4.0f, 1.0f, p->border);
+                    draw_text_c(px, cbx + 9, cby + 5, "-", 1, p->dim, 0);
+                } else {
+                    fill_rrect(px, cbx, cby, 18, 18, 4.0f, chk ? p->err : p->card);
+                    stroke_rrect(px, cbx, cby, 18, 18, 4.0f, 1.3f, chk ? p->err : p->muted);
+                    if (chk)
+                        draw_check(px, (float)(cbx + 9), (float)(cby + 9), 11.0f, RGB(0xFF, 0xFF, 0xFF));
+                }
+            } else if (it->is_dir) {
+                draw_icon_folder(px, x + 22.0f, y + 26.0f, p->warn, bg);
+            } else {
+                draw_icon_file(px, x + 22.0f, y + 26.0f, p->primary);
+            }
+
+            char nm[24];
+            snprintf(nm, sizeof(nm), "%s", it->name);
+            int maxc = (w >= 260) ? 20 : 17;
+            if ((int)strlen(nm) > maxc) { nm[maxc - 2] = '.'; nm[maxc - 1] = '.'; nm[maxc] = '\0'; }
+            draw_text(px, x + 42, y + 12, nm, 1, it->locked && selmode ? p->dim : p->text, 0);
+
+            char sub[32];
+            if (it->is_dir) {
+                snprintf(sub, sizeof(sub), "%s", it->locked ? "PROTECTED" : "FOLDER");
+            } else {
+                fmt_bytes(it->size, sub, sizeof(sub));
+            }
+            draw_text(px, x + 42, y + 32, sub, 1, it->locked ? p->dim : p->muted, 0);
+
+            if (!selmode && !moving) {
+                if (it->is_dir) {
+                    int bx = x + w - 42;
+                    int bprs = ui_pressed_in(ui, bx, y + 12, 32, 28);
+                    fill_rrect(px, bx, y + 14, 32, 24, 7.0f, bprs ? press_dim(p->card_hi) : p->card_hi);
+                    stroke_rrect(px, bx, y + 14, 32, 24, 7.0f, 1.0f, p->border);
+                    draw_text_c(px, bx + 16, y + 22, "...", 1, p->muted, 0);
+                } else {
+                    draw_text_c(px, x + w - 18, y + 22, ">", 1, p->dim, 0);
+                }
+            }
+        }
+    }
+
+    /* Bottom action buttons at y=262..292 */
+    if (moving) {
+        int mprs = ui_pressed_in(ui, 72, 262, 124, 30);
+        int cprs = ui_pressed_in(ui, 204, 262, 84, 30);
+        fill_rrect(px, 72, 262, 124, 30, 8.0f, mprs ? press_dim(p->primary) : p->primary);
+        draw_text_c(px, 134, 273, "MOVE HERE", 1,
+                    (ui->srv.theme == SD_THEME_JOY) ? RGB(0xFF, 0xFF, 0xFF) : RGB(0x0A, 0x0B, 0x0E), 1);
+
+        fill_rrect(px, 204, 262, 84, 30, 8.0f, cprs ? press_dim(p->card_hi) : p->card);
+        stroke_rrect(px, 204, 262, 84, 30, 8.0f, 1.2f, p->border);
+        draw_text_c(px, 246, 273, "CANCEL", 1, p->muted, 1);
+    } else if (selmode) {
+        int lprs = ui_pressed_in(ui, 66, 262, 130, 30);
+        int rprs = ui_pressed_in(ui, 204, 262, 90, 30);
+        if (ui->files_sel_count > 0) {
+            char dlbl[24];
+            snprintf(dlbl, sizeof(dlbl), "DELETE (%d)", ui->files_sel_count);
+            fill_rrect(px, 66, 262, 130, 30, 8.0f, lprs ? press_dim(p->err_bg) : p->err_bg);
+            stroke_rrect(px, 66, 262, 130, 30, 8.0f, 1.3f, p->err);
+            draw_text_c(px, 131, 273, dlbl, 1, p->err_text, 1);
+        } else {
+            fill_rrect(px, 66, 262, 130, 30, 8.0f, lprs ? press_dim(p->card_hi) : p->card_hi);
+            stroke_rrect(px, 66, 262, 130, 30, 8.0f, 1.2f, p->primary);
+            draw_text_c(px, 131, 273, "SELECT ALL", 1, p->primary, 1);
+        }
+
+        fill_rrect(px, 204, 262, 90, 30, 8.0f, rprs ? press_dim(p->card_hi) : p->card);
+        stroke_rrect(px, 204, 262, 90, 30, 8.0f, 1.2f, p->border);
+        draw_text_c(px, 249, 273, "CANCEL", 1, p->muted, 1);
+    } else {
+        int sprs = ui_pressed_in(ui, 66, 262, 108, 30);
+        int nprs = ui_pressed_in(ui, 182, 262, 112, 30);
+        fill_rrect(px, 66, 262, 108, 30, 8.0f, sprs ? press_dim(p->card_hi) : p->card);
+        stroke_rrect(px, 66, 262, 108, 30, 8.0f, 1.2f, p->border);
+        draw_text_c(px, 120, 273, "SELECT", 1, p->text, 1);
+
+        fill_rrect(px, 182, 262, 112, 30, 8.0f, nprs ? press_dim(p->card_hi) : p->card_hi);
+        stroke_rrect(px, 182, 262, 112, 30, 8.0f, 1.2f, p->primary);
+        draw_text_c(px, 238, 273, "+ FOLDER", 1, p->primary, 1);
+    }
+
+    if (ui->files_toast[0]) {
+        draw_text_c(px, 180, 304, ui->files_toast, 1, p->ok, 0);
+    } else {
+        draw_text_c(px, 180, 304, selmode ? "SWIPE U/D SCROLL - R CANCEL" : "SWIPE U/D SCROLL - R UP", 1, p->dim, 0);
+    }
+}
+
+/* ---------- Screen 5C: ON-DEVICE FILE/FOLDER ACTION SHEET ---------- */
+
+static void screen_file_act(uint32_t *px, const sd_ui_state_t *ui, const sd_pal_t *p)
+{
+    stroke_circle(px, CX, CY, 165.0f, 6.0f, p->track);
+    ring_arc(px, 165.0f, 6.0f, 0.50f, p->primary, p->primary_glow);
+    draw_header(px, ui->files_act_is_dir ? "FOLDER" : "FILE", &ui->srv, p);
+
+    fill_circle(px, CX, 94.0f, 21.0f, p->card_hi);
+    stroke_circle(px, CX, 94.0f, 21.0f, 1.6f, ui->files_act_is_dir ? p->warn : p->primary);
+    if (ui->files_act_is_dir)
+        draw_icon_folder(px, CX, 94.0f, p->warn, p->card_hi);
+    else
+        draw_icon_file(px, CX, 94.0f, p->primary);
+
+    char nm[26];
+    snprintf(nm, sizeof(nm), "%s", ui->files_act_name[0] ? ui->files_act_name : "Item");
+    if (strlen(nm) > 22) { nm[20] = '.'; nm[21] = '.'; nm[22] = '\0'; }
+    draw_text_c(px, 180, 128, nm, 2, p->text, 1);
+
+    char sub[48];
+    if (ui->files_act_locked) {
+        snprintf(sub, sizeof(sub), "Protected SnowDrop folder");
+    } else if (ui->files_act_is_dir) {
+        snprintf(sub, sizeof(sub), "/%s", ui->files_dir[0] ? ui->files_dir : "");
+    } else {
+        fmt_bytes(ui->files_act_size, sub, sizeof(sub));
+    }
+    draw_text_c(px, 180, 156, sub, 1, p->muted, 0);
+
+    int locked = ui->files_act_locked != 0;
+    int rprs = !locked && ui_pressed_in(ui, 52, 184, 122, 40);
+    int mprs = !locked && ui_pressed_in(ui, 186, 184, 122, 40);
+    int dprs = !locked && ui_pressed_in(ui, 96, 236, 168, 38);
+
+    fill_rrect(px, 52, 184, 122, 40, 14.0f, locked ? p->card : (rprs ? press_dim(p->card_hi) : p->card_hi));
+    stroke_rrect(px, 52, 184, 122, 40, 14.0f, 1.4f, locked ? p->border : p->primary);
+    draw_text_c(px, 113, 200, "RENAME", 1, locked ? p->dim : p->primary, 2);
+
+    fill_rrect(px, 186, 184, 122, 40, 14.0f, locked ? p->card : (mprs ? press_dim(p->card_hi) : p->card_hi));
+    stroke_rrect(px, 186, 184, 122, 40, 14.0f, 1.4f, locked ? p->border : p->secondary);
+    draw_text_c(px, 247, 200, "MOVE", 1, locked ? p->dim : p->secondary, 2);
+
+    fill_rrect(px, 96, 236, 168, 38, 14.0f, locked ? p->card : (dprs ? press_dim(p->err_bg) : p->err_bg));
+    stroke_rrect(px, 96, 236, 168, 38, 14.0f, 1.4f, locked ? p->border : p->err);
+    draw_text_c(px, 180, 251, locked ? "LOCKED" : "DELETE", 1, locked ? p->dim : p->err_text, 2);
+
+    draw_text_c(px, 180, 302, "SWIPE RIGHT TO BACK", 1, p->dim, 1);
 }
 
 /* ---------- Screen 6: SETTINGS & SELF-UPDATE ---------- */
@@ -955,51 +1279,142 @@ static void screen_keyboard(uint32_t *px, const sd_ui_state_t *ui, const sd_pal_
     stroke_circle(px, CX, CY, 169.0f, 3.5f, p->track);
     ring_arc(px, 169.0f, 3.5f, 0.25f, p->primary, p->primary_glow);
 
-    const char *prompt = ui->kbd_prompt[0] ? ui->kbd_prompt : "GITHUB REPO";
+    const char *prompt = ui->kbd_prompt[0] ? ui->kbd_prompt : "ADD APPS";
     draw_text_c(px, 180, 44, prompt, 1, p->muted, 2);
 
     /* Input pill at y=64..98 (x=68..292, w=224, h=34) */
     fill_rrect(px, 68, 64, 224, 34, 14.0f, p->card);
-    stroke_rrect(px, 68, 64, 224, 34, 14.0f, 1.4f, p->primary);
+    stroke_rrect(px, 68, 64, 224, 34, 14.0f, 1.4f, ui->kbd_hint[0] ? p->warn : p->primary);
 
     char disp[40];
-    const char *raw = ui->kbd_text[0] ? ui->kbd_text : "owner/repo";
+    const char *raw = ui->kbd_text[0] ? ui->kbd_text : "owner/repo or search";
     size_t rlen = strlen(raw);
-    if (rlen > 28) raw += (rlen - 28);
+    if (rlen > 26) raw += (rlen - 26);
     snprintf(disp, sizeof(disp), "%s%s", raw, ui->kbd_text[0] ? "|" : "");
-    draw_text(px, 82, 77, disp, 1, ui->kbd_text[0] ? p->text : p->dim, 1);
+    draw_text(px, 82, 77, disp, 1, ui->kbd_text[0] ? p->text : p->dim, 0);
 
     kbd_key_t keys[36];
     int n = build_kbd_layout(ui->kbd_sym, keys);
     for (int i = 0; i < n; i++) {
         int hi = (ui->kbd_hi == i);
+        int prs = ui_pressed_in(ui, keys[i].x, keys[i].y, keys[i].w, keys[i].h);
         uint32_t bg = p->card;
         uint32_t bd = p->border;
         uint32_t tc = p->text;
         if (keys[i].kind == 4) {
-            bg = p->primary;
+            bg = prs ? press_dim(p->primary) : p->primary;
             bd = p->primary;
-            tc = RGB(0xFF, 0xFF, 0xFF);
+            tc = (ui->srv.theme == SD_THEME_JOY) ? RGB(0xFF, 0xFF, 0xFF) : RGB(0x0A, 0x0B, 0x0E);
         } else if (keys[i].kind == 2) {
-            bg = p->err_bg;
+            bg = prs ? press_dim(p->err_bg) : p->err_bg;
             bd = p->err;
             tc = p->err_text;
         } else if (keys[i].kind == 3) {
-            bg = p->card_hi;
+            bg = prs ? press_dim(p->card_hi) : p->card_hi;
             bd = p->secondary;
             tc = p->secondary;
-        } else if (hi) {
-            bg = p->card_hi;
+        } else if (hi || prs) {
+            bg = prs ? press_dim(p->card_hi) : p->card_hi;
             bd = p->primary;
             tc = p->primary;
         }
         fill_rrect(px, keys[i].x, keys[i].y, keys[i].w, keys[i].h, 8.0f, bg);
-        stroke_rrect(px, keys[i].x, keys[i].y, keys[i].w, keys[i].h, 8.0f, hi ? 1.5f : 1.0f, bd);
+        stroke_rrect(px, keys[i].x, keys[i].y, keys[i].w, keys[i].h, 8.0f, (hi || prs) ? 1.5f : 1.0f, bd);
         draw_text_c(px, keys[i].x + keys[i].w / 2, keys[i].y + 13, keys[i].label, 1, tc, 0);
     }
 
-    draw_text_c(px, 180, 290, "ENTER OWNER/REPO OR SEARCH", 1, p->dim, 1);
-    draw_text_c(px, 180, 310, "SWIPE RIGHT TO BACK", 1, p->dim, 1);
+    if (ui->kbd_hint[0]) {
+        draw_text_c(px, 180, 288, ui->kbd_hint, 1, p->warn, 1);
+    } else {
+        draw_text_c(px, 180, 288, "FILTERS 'SNOWSKY DISC' REPOS", 1, p->dim, 0);
+    }
+    draw_text_c(px, 180, 308, "SWIPE RIGHT TO BACK", 1, p->dim, 1);
+}
+
+/* ---------- Screen 7A: GITHUB SEARCH RESULTS ---------- */
+
+static void screen_search(uint32_t *px, const sd_ui_state_t *ui, const sd_pal_t *p)
+{
+    stroke_circle(px, CX, CY, 165.0f, 6.0f, p->track);
+    ring_arc(px, 165.0f, 6.0f, ui->search_busy ? 0.65f : 0.45f, p->primary, p->primary_glow);
+    draw_header(px, "SEARCH", &ui->srv, p);
+
+    if (ui->search_busy) {
+        fill_circle(px, CX, 122.0f, 24.0f, p->card_hi);
+        stroke_circle(px, CX, 122.0f, 24.0f, 1.8f, p->primary);
+        draw_icon_search(px, CX, 122.0f, p->primary);
+        draw_text_c(px, 180, 164, "SEARCHING...", 2, p->text, 1);
+
+        char qpill[48];
+        snprintf(qpill, sizeof(qpill), "%s", ui->search_query[0] ? ui->search_query : "snowsky disc");
+        if (strlen(qpill) > 26) { qpill[24] = '.'; qpill[25] = '.'; qpill[26] = '\0'; }
+        fill_rrect(px, 68, 198, 224, 28, 14.0f, p->card);
+        stroke_rrect(px, 68, 198, 224, 28, 14.0f, 1.0f, p->border);
+        draw_text_c(px, 180, 208, qpill, 1, p->primary, 0);
+
+        draw_text_c(px, 180, 250, "FILTER: SNOWSKY DISC REPOS", 1, p->dim, 0);
+        return;
+    }
+
+    if (ui->search_count <= 0) {
+        fill_circle(px, CX, 114.0f, 22.0f, p->warn_bg);
+        stroke_circle(px, CX, 114.0f, 22.0f, 1.6f, p->warn);
+        draw_icon_search(px, CX, 114.0f, p->warn);
+
+        draw_text_c(px, 180, 150, "NO DISC APPS FOUND", 2, p->text, 1);
+        fill_rrect(px, 50, 184, 260, 44, 14.0f, p->card);
+        stroke_rrect(px, 50, 184, 260, 44, 14.0f, 1.0f, p->border);
+        const char *msg = ui->search_err[0] ? ui->search_err : "No 'snowsky disc' repo matched";
+        draw_text_c(px, 180, 202, msg, 1, p->muted, 0);
+
+        draw_text_c(px, 180, 252, "TAP TO EDIT SEARCH", 1, p->primary, 1);
+        draw_text_c(px, 180, 298, "SWIPE RIGHT TO BACK", 1, p->dim, 1);
+        return;
+    }
+
+    static const int ys[3] = { 76, 138, 200 };
+    static const int xs[3] = { 56, 44, 56 };
+    static const int ws[3] = { 248, 272, 248 };
+
+    int scroll = ui->search_scroll;
+    if (scroll < 0) scroll = 0;
+    if (ui->search_count > 3 && scroll > ui->search_count - 3)
+        scroll = ui->search_count - 3;
+
+    for (int i = 0; i < 3; i++) {
+        int idx = scroll + i;
+        if (idx >= ui->search_count) break;
+        const sd_search_item_t *it = &ui->search_items[idx];
+        int x = xs[i], y = ys[i], w = ws[i], h = 54;
+        int sel = (ui->search_sel == idx);
+        int prs = ui_pressed_in(ui, x, y, w, h);
+
+        uint32_t bg = prs ? press_dim(p->card_hi) : (sel ? p->card_hi : p->card);
+        fill_rrect(px, x, y, w, h, 14.0f, bg);
+        stroke_rrect(px, x, y, w, h, 14.0f, (sel || prs) ? 1.6f : 1.0f,
+                     (sel || prs) ? p->primary : p->border);
+
+        char rname[26], owner[28];
+        snprintf(rname, sizeof(rname), "%s", it->name);
+        if (strlen(rname) > 21) { rname[19] = '.'; rname[20] = '.'; rname[21] = '\0'; }
+        snprintf(owner, sizeof(owner), "%s", it->owner);
+        if (strlen(owner) > 22) { owner[20] = '.'; owner[21] = '.'; owner[22] = '\0'; }
+
+        draw_text(px, x + 14, y + 12, rname, 1, p->text, 0);
+        draw_text(px, x + 14, y + 32, owner, 1, p->muted, 0);
+
+        char st_lbl[12];
+        snprintf(st_lbl, sizeof(st_lbl), "*%d", it->stars);
+        int bw = 42, bx = x + w - bw - 12;
+        fill_rrect(px, bx, y + 17, bw, 20, 10.0f, p->warn_bg);
+        stroke_rrect(px, bx, y + 17, bw, 20, 10.0f, 1.0f, p->warn);
+        draw_text_c(px, bx + bw / 2, y + 23, st_lbl, 1, p->warn, 0);
+    }
+
+    char foot[44];
+    snprintf(foot, sizeof(foot), "%d FOUND  -  TAP TO CHECK", ui->search_count);
+    draw_text_c(px, 180, 272, foot, 1, p->muted, 1);
+    draw_text_c(px, 180, 296, "SWIPE U/D SCROLL - R BACK", 1, p->dim, 0);
 }
 
 /* ---------- Screen 7B: DIRECT INSTALL CONFIRM (YES / NO) ---------- */
@@ -1011,25 +1426,28 @@ static void screen_confirm(uint32_t *px, const sd_ui_state_t *ui, const sd_pal_t
     int yes_sel = (ui->confirm_sel == 0);
     int no_sel  = (ui->confirm_sel == 1);
 
-    if (ui->confirm_mode == SD_CONFIRM_EXIT || ui->confirm_mode == SD_CONFIRM_REMOVE) {
-        int is_rm = (ui->confirm_mode == SD_CONFIRM_REMOVE);
+    if (ui->confirm_mode == SD_CONFIRM_EXIT || ui->confirm_mode == SD_CONFIRM_REMOVE ||
+        ui->confirm_mode == SD_CONFIRM_DELETE_FILE) {
+        int is_rm = (ui->confirm_mode == SD_CONFIRM_REMOVE ||
+                     ui->confirm_mode == SD_CONFIRM_DELETE_FILE);
+        int is_del_f = (ui->confirm_mode == SD_CONFIRM_DELETE_FILE);
         stroke_circle(px, CX, CY, 165.0f, 6.0f, p->track);
         ring_arc(px, 165.0f, 6.0f, 0.35f, p->err, 0);
-        draw_header(px, is_rm ? "REMOVE" : "EXIT", &ui->srv, p);
+        draw_header(px, is_del_f ? "DELETE" : (is_rm ? "REMOVE" : "EXIT"), &ui->srv, p);
 
         draw_text_c(px, 180, 114,
-                    is_rm ? (ui->confirm_title[0] ? ui->confirm_title : "REMOVE APP?") : "EXIT SNOWDROP?",
+                    is_rm ? (ui->confirm_title[0] ? ui->confirm_title : "DELETE?") : "EXIT SNOWDROP?",
                     2, p->text, 1);
         draw_text_c(px, 180, 148,
-                    is_rm ? (ui->confirm_sub[0] ? ui->confirm_sub : "Delete folder from /apps") : "Return to Disc Launcher",
+                    is_rm ? (ui->confirm_sub[0] ? ui->confirm_sub : "Delete from microSD") : "Return to Disc Launcher",
                     1, p->muted, 1);
         draw_text_c(px, 180, 172,
-                    is_rm ? "Files on SD will be deleted" : "Web server will stop",
+                    is_rm ? "Cannot be undone" : "Web server will stop",
                     1, p->dim, 1);
 
         fill_rrect(px, 50, 206, 124, 44, 16.0f, yes_prs ? press_dim(p->err_bg) : p->err_bg);
         stroke_rrect(px, 50, 206, 124, 44, 16.0f, (yes_sel || yes_prs) ? 2.2f : 1.4f, p->err);
-        draw_text_c(px, 112, 223, is_rm ? "REMOVE" : "YES", 1, p->err_text, 2);
+        draw_text_c(px, 112, 223, is_del_f ? "DELETE" : (is_rm ? "REMOVE" : "YES"), 1, p->err_text, 2);
 
         uint32_t cbg = no_prs ? press_dim(p->card_hi) : (no_sel ? p->card_hi : p->card);
         fill_rrect(px, 186, 206, 124, 44, 16.0f, cbg);
@@ -1111,15 +1529,18 @@ static void screen_transfer(uint32_t *px, const sd_ui_state_t *ui, const sd_pal_
     snprintf(pcts, sizeof(pcts), "%d%%", pct);
     draw_hero_centered(px, 180, 74, pcts, 24.0f, 38.0f, 2.7f, 6.0f, p->text);
 
+    int is_dl = (ui->srv.mode == SD_MODE_DOWNLOADING);
     char tel[64];
+    const char *verb = is_dl ? "SENDING"
+                             : (ui->transfer_stage >= 1 ? "UNPACKING" : "RECEIVING");
     if (ui->srv.speed_bps > 0) {
         char spd[20];
         fmt_speed(ui->srv.speed_bps, spd, sizeof(spd));
-        snprintf(tel, sizeof(tel), "%s  -  %s",
-                 ui->transfer_stage >= 1 ? "UNPACKING" : "RECEIVING", spd);
+        snprintf(tel, sizeof(tel), "%s  -  %s", verb, spd);
     } else {
         snprintf(tel, sizeof(tel), "%s",
-                 ui->transfer_stage >= 1 ? "EXTRACTING ZIP" : "RECEIVING");
+                 is_dl ? "SENDING TO DEVICE"
+                       : (ui->transfer_stage >= 1 ? "EXTRACTING ZIP" : "RECEIVING"));
     }
     draw_text_c(px, 180, 126, tel, 1, arc_col, 1);
 
@@ -1141,7 +1562,9 @@ static void screen_transfer(uint32_t *px, const sd_ui_state_t *ui, const sd_pal_
     snprintf(sz_line, sizeof(sz_line), "%s / %s", d_s, t_s);
     draw_text_c(px, 180, 196, sz_line, 1, p->muted, 1);
 
-    static const char *steps[3] = { "RX", "UNZIP", "VERIFY" };
+    static const char *rx_steps[3] = { "RX", "UNZIP", "VERIFY" };
+    static const char *tx_steps[3] = { "READ", "SEND", "DONE" };
+    const char **steps = is_dl ? tx_steps : rx_steps;
     static const int sx[3] = { 66, 146, 226 };
     for (int i = 0; i < 3; i++) {
         int done = i < ui->transfer_stage;
@@ -1260,8 +1683,11 @@ void sd_ui_render_state(sd_ui_fb_t *fb, const sd_ui_state_t *ui, uint32_t tick_m
     case SD_VIEW_QR_FULL:  screen_qr_full(fb->pixels, ui, p); break;
     case SD_VIEW_STORE:    screen_store(fb->pixels, ui, p); break;
     case SD_VIEW_APPS:     screen_apps(fb->pixels, ui, p); break;
+    case SD_VIEW_FILES:    screen_files(fb->pixels, ui, p); break;
+    case SD_VIEW_FILE_ACT: screen_file_act(fb->pixels, ui, p); break;
     case SD_VIEW_SETTINGS: screen_settings(fb->pixels, ui, p); break;
     case SD_VIEW_KEYBOARD: screen_keyboard(fb->pixels, ui, p); break;
+    case SD_VIEW_SEARCH:   screen_search(fb->pixels, ui, p); break;
     case SD_VIEW_CONFIRM:  screen_confirm(fb->pixels, ui, p); break;
     case SD_VIEW_TRANSFER: screen_transfer(fb->pixels, ui, p); break;
     case SD_VIEW_DONE:     screen_done(fb->pixels, ui, p); break;
@@ -1275,9 +1701,10 @@ void sd_ui_render(sd_ui_fb_t *fb, const sd_srv_status_t *st, uint32_t tick_ms)
     memset(&ui, 0, sizeof(ui));
     ui.srv = *st;
     switch (st->mode) {
-    case SD_MODE_READY:      ui.view = SD_VIEW_DROP; break;
-    case SD_MODE_UPLOADING:  ui.view = SD_VIEW_TRANSFER; ui.transfer_stage = 0; break;
-    case SD_MODE_EXTRACTING: ui.view = SD_VIEW_TRANSFER; ui.transfer_stage = 1; break;
+    case SD_MODE_READY:       ui.view = SD_VIEW_DROP; break;
+    case SD_MODE_UPLOADING:   ui.view = SD_VIEW_TRANSFER; ui.transfer_stage = 0; break;
+    case SD_MODE_DOWNLOADING: ui.view = SD_VIEW_TRANSFER; ui.transfer_stage = 1; break;
+    case SD_MODE_EXTRACTING:  ui.view = SD_VIEW_TRANSFER; ui.transfer_stage = 1; break;
     case SD_MODE_DONE:       ui.view = SD_VIEW_DONE; break;
     case SD_MODE_ERROR:      ui.view = SD_VIEW_ERROR; break;
     }

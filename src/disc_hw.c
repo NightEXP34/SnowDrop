@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 // FiiO Snowsky Disc (Stock OS v2.73, Ingenic X2000) hardware backend.
 #ifdef TARGET_DISC
 

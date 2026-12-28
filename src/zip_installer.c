@@ -932,6 +932,27 @@ static int register_experimental(const char *registry_path, const char *folder,
         return 9;
     }
 
+    /* MIPS32 little-endian ELF or shell script check. */
+    {
+        uint8_t hdr[20];
+        int fd = open(exec_path, O_RDONLY);
+        ssize_t n = (fd >= 0) ? read(fd, hdr, sizeof(hdr)) : -1;
+        if (fd >= 0) close(fd);
+        int ok = (n >= 20 && hdr[0] == 0x7F && hdr[1] == 'E' && hdr[2] == 'L' &&
+                  hdr[3] == 'F' && hdr[4] == 1 && hdr[5] == 1 &&
+                  ((uint16_t)hdr[18] | ((uint16_t)hdr[19] << 8)) == 8) ||
+                 (n >= 2 && hdr[0] == '#' && hdr[1] == '!');
+        if (!ok) {
+            zip_cleanup_tmp(sd_root);
+            res->is_safety_error = 1;
+            if (n >= 4 && hdr[0] == 0x7F && hdr[1] == 'E' && hdr[2] == 'L' && hdr[3] == 'F')
+                snprintf(res->message, sizeof(res->message), "Wrong CPU arch (not MIPS32)");
+            else
+                snprintf(res->message, sizeof(res->message), "Not a Disc binary or script");
+            return 9;
+        }
+    }
+
     char apps_dir[600], dest_dir[700];
     snprintf(apps_dir, sizeof(apps_dir), "%s/apps", sd_root);
     snprintf(dest_dir, sizeof(dest_dir), "%s/%s", apps_dir, res->folder_name);
