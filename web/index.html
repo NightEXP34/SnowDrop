@@ -3,41 +3,44 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0B0C0F">
+<meta name="theme-color" content="#070c11">
 <title>SnowDrop</title>
 <style>
   :root {
     color-scheme: dark;
-    --bg: #0B0C0F;
-    --surface: #111318;
-    --surface-2: #171A22;
-    --line: #232732;
-    --line-strong: #323847;
-    --ink: #F2F6FC;
-    --muted: #8C96A8;
-    --dim: #5A6475;
-    /* Glacial Snow-Blue palette (NOT water cyan) */
-    --frost: #A7CCF5;
-    --frost-hi: #DCEBFF;
-    --frost-deep: #6B9FD8;
-    --frost-tint: rgba(167, 204, 245, 0.08);
-    --ok: #34D399;
-    --ok-tint: rgba(52, 211, 153, 0.10);
-    --warn: #FBBF24;
-    --warn-tint: rgba(251, 191, 36, 0.10);
-    --err: #F87171;
-    --err-tint: rgba(248, 113, 113, 0.10);
+    --bg: #070c11;
+    --surface: #0e1921;
+    --surface-2: #152631;
+    --line: #23404f;
+    --line-strong: #2f5467;
+    --ink: #eaf6fb;
+    --muted: #86a3b4;
+    --dim: #5d7c8f;
+    --frost: #9ad5e8;
+    --frost-hi: #dcefff;
+    --frost-deep: #5faec9;
+    --frost-tint: rgba(154, 213, 232, 0.08);
+    --ok: #8fe0c8;
+    --ok-tint: rgba(143, 224, 200, 0.10);
+    --warn: #efca85;
+    --warn-tint: rgba(239, 202, 133, 0.10);
+    --err: #e58a9a;
+    --err-tint: rgba(229, 138, 154, 0.10);
+    --err-bg: #6e2f3d;
     --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   }
 
   * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body { overflow-x: hidden; }
+  button, a, input, select, label { touch-action: manipulation; }
 
   body {
     background:
       radial-gradient(640px 260px at 50% -60px, rgba(167, 204, 245, 0.09), transparent 72%),
       var(--bg);
     color: var(--ink);
-    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
     min-height: 100vh;
     -webkit-font-smoothing: antialiased;
     padding-bottom: calc(28px + env(safe-area-inset-bottom));
@@ -45,17 +48,18 @@
 
   .wrap { max-width: 780px; margin: 0 auto; padding: 0 18px; }
 
-  /* Top Hardware Bar */
+  /* Top Hardware Bar: icy aurora gradient card */
   header {
     display: flex; align-items: center; justify-content: space-between;
-    gap: 12px; padding: 18px 0 14px;
-    border-bottom: 1px solid var(--line);
+    gap: 12px; padding: 14px 18px; margin-top: 12px;
+    background: linear-gradient(110deg, #0a1a29, #16495c 55%, #2b2f66);
+    border: 1px solid var(--line); border-radius: 14px;
   }
   .brand { display: flex; align-items: center; gap: 10px; }
   .brand svg { width: 26px; height: 26px; flex-shrink: 0; }
   .brand-name {
     font-size: 18px; font-weight: 700; letter-spacing: -0.02em;
-    background: linear-gradient(180deg, #FFFFFF 15%, var(--frost) 100%);
+    background: linear-gradient(180deg, #FFFFFF 15%, var(--frost-hi) 100%);
     -webkit-background-clip: text; background-clip: text; color: transparent;
   }
   .ver {
@@ -78,7 +82,7 @@
   }
   .sel-bar.empty { display: none; }
   .sel-count { font: 12px/1 var(--mono); color: var(--frost-hi); font-weight: 600; }
-  .file-row-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+  .file-row-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 240px; }
   .file-info { min-width: 0; flex: 1; }
   .file-name {
     display: block; font-family: var(--mono); font-size: 13px;
@@ -91,8 +95,8 @@
   #dl-bar-wrap {
     position: sticky; top: 8px; z-index: 30;
     display: none; margin-bottom: 14px; padding: 12px 14px;
-    background: var(--surface); border: 1px solid var(--frost);
-    border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+    background: #122b3a; border: 1px solid var(--frost);
+    border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
   }
   #dl-bar-wrap.open { display: block; }
   .dl-top {
@@ -119,15 +123,15 @@
 
   .pin-overlay {
     position: fixed; inset: 0; z-index: 50;
-    background: rgba(11, 12, 15, 0.88);
+    background: rgba(7, 12, 17, 0.88);
     backdrop-filter: blur(6px);
     display: none; align-items: center; justify-content: center; padding: 20px;
   }
   .pin-overlay.open { display: flex; }
-  .pin-card.danger-card { border-color: rgba(248, 113, 113, 0.45); }
+  .pin-card.danger-card { border-color: rgba(229, 138, 154, 0.45); }
   .pin-target {
     font: 12px/1.4 var(--mono); color: var(--err);
-    background: var(--err-tint); border: 1px solid rgba(248, 113, 113, 0.28);
+    background: var(--err-tint); border: 1px solid rgba(229, 138, 154, 0.28);
     border-radius: 6px; padding: 8px 10px; margin-bottom: 14px;
     word-break: break-all; max-height: 76px; overflow: auto;
   }
@@ -145,7 +149,7 @@
     opacity: 0.56; transition: opacity 0.16s ease;
   }
   nav button span {
-    background: linear-gradient(180deg, #FFFFFF 22%, #9EC5F2 100%);
+    background: linear-gradient(180deg, #FFFFFF 22%, var(--frost) 100%);
     -webkit-background-clip: text; background-clip: text; color: transparent;
   }
   nav button:hover { opacity: 0.85; }
@@ -162,7 +166,8 @@
 
   .panel {
     background: var(--surface); border: 1px solid var(--line);
-    border-radius: 8px; padding: 18px; margin-bottom: 16px;
+    border-radius: 12px; padding: 18px; margin-bottom: 16px;
+    box-shadow: inset 0 1px 0 rgba(189, 238, 255, 0.16);
   }
   .panel-head {
     display: flex; align-items: baseline; justify-content: space-between;
@@ -178,8 +183,8 @@
   .dropzone {
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 8px; padding: 30px 16px; text-align: center; cursor: pointer;
-    background: var(--surface-2); border: 1px dashed var(--line-strong);
-    border-radius: 6px; transition: border-color 0.15s, background 0.15s;
+    background: #0b151c; border: 1.5px dashed #3b6274;
+    border-radius: 10px; transition: border-color 0.15s, background 0.15s;
   }
   .dropzone:hover, .dropzone.over {
     border-color: var(--frost); background: var(--frost-tint);
@@ -202,10 +207,12 @@
   }
   input:focus { outline: none; border-color: var(--frost); }
 
+  button { transition: transform 0.08s ease, opacity 0.15s; }
+  button:active { transform: scale(0.97); }
   .btn {
-    padding: 8px 13px; border-radius: 6px; border: 1px solid var(--frost);
-    background: var(--frost); color: #0B1220; font-size: 13px; font-weight: 600;
-    cursor: pointer; transition: opacity 0.15s;
+    padding: 8px 13px; border-radius: 8px; border: 1px solid var(--frost);
+    background: var(--frost); color: #071018; font-size: 13px; font-weight: 600;
+    cursor: pointer;
   }
   .btn:hover { opacity: 0.9; }
   .btn:disabled { opacity: 0.4; cursor: default; }
@@ -214,7 +221,7 @@
   }
   .btn.ghost:hover { border-color: var(--frost); color: var(--frost-hi); }
   .btn.danger {
-    background: transparent; color: var(--err); border-color: rgba(248,113,113,0.35);
+    background: var(--err-bg); color: var(--err); border-color: var(--err);
     padding: 5px 10px; font-size: 12px;
   }
   .btn.sm { padding: 5px 10px; font-size: 12px; }
@@ -240,6 +247,7 @@
   .list { list-style: none; }
   .list-item {
     display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap;
     gap: 12px; padding: 12px 0; border-top: 1px solid var(--line);
   }
   .list-item:first-child { border-top: none; padding-top: 2px; }
@@ -252,8 +260,8 @@
     padding: 3px 7px; border-radius: 4px; letter-spacing: 0.04em;
     vertical-align: middle; margin-left: 6px;
   }
-  .badge.ok { color: var(--ok); background: var(--ok-tint); border: 1px solid rgba(52,211,153,0.28); }
-  .badge.warn { color: var(--warn); background: var(--warn-tint); border: 1px solid rgba(251,191,36,0.28); }
+  .badge.ok { color: var(--ok); background: var(--ok-tint); border: 1px solid rgba(143,224,200,0.28); }
+  .badge.warn { color: var(--warn); background: var(--warn-tint); border: 1px solid rgba(239,202,133,0.28); }
   .badge.muted { color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); }
 
   /* Catalog Cards */
@@ -297,7 +305,7 @@
   /* 5-Digit PIN Lock Overlay */
   #pin-overlay {
     position: fixed; inset: 0; z-index: 50;
-    background: rgba(11, 12, 15, 0.88);
+    background: rgba(7, 12, 17, 0.88);
     backdrop-filter: blur(8px);
     display: none; align-items: center; justify-content: center; padding: 20px;
   }
@@ -317,30 +325,46 @@
   }
   .pin-digits input:focus { border-color: var(--frost); }
 
-  @media (max-width: 640px) {
+  @media (max-width: 680px) {
     .wrap { padding: 0 12px; }
-    header { flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px 0 12px; }
+    header { flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 14px; }
     .telemetry { font-size: 11.5px; gap: 8px; flex-wrap: wrap; }
-    nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; overflow-x: visible; }
-    nav button { padding: 11px 4px 10px; font-size: 12px; }
+    nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; overflow-x: visible; }
+    nav button { padding: 11px 4px 10px; font-size: 12px; white-space: normal; line-height: 1.2; }
     .panel { padding: 14px 12px; }
-    .panel-head { flex-wrap: wrap; gap: 8px; }
+    .panel-head { flex-wrap: wrap; align-items: center; gap: 8px; }
     .list-item {
       flex-direction: column; align-items: stretch; gap: 10px;
       padding: 12px 0;
     }
-    .file-row-left { width: 100%; }
+    #files-list .list-item .file-row-left {
+      width: 100%; align-items: flex-start; flex: 0 0 auto;
+    }
+    #files-list .list-item .file-row-left .file-chk { margin-top: 2px; }
     .file-chk { width: 19px; height: 19px; }
-    .file-name { white-space: normal; word-break: break-word; line-height: 1.35; }
+    .file-name {
+      white-space: normal; overflow-wrap: anywhere; word-break: break-word;
+      line-height: 1.35; font-size: 13.5px;
+    }
     .file-actions {
-      display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
-      width: 100%; padding-left: 29px;
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+      width: 100%; padding-left: 0;
     }
-    .file-actions.locked-act { grid-template-columns: 1fr auto; }
+    .file-actions.locked-act { grid-template-columns: 1fr auto; align-items: center; padding-left: 0; }
     .file-actions .btn {
-      width: 100%; padding: 8px 6px; font-size: 12px;
-      text-align: center; min-height: 36px;
+      width: 100%; min-height: 40px; padding: 8px 10px; font-size: 13px;
+      text-align: center;
     }
+    #apps-list .list-item {
+      flex-direction: row; flex-wrap: wrap; align-items: center;
+      justify-content: space-between;
+    }
+    input[type=text], input[type=url], select { font-size: 16px; }
+    .row input[type=text], .row input[type=url], .row select { min-width: 0; flex: 1 1 200px; }
+    #upload-dest-wrap { flex-direction: column; align-items: stretch; }
+    #upload-dest-wrap select, #upload-dest-wrap input { width: 100%; flex: 0 0 auto; }
+    .chip { min-height: 34px; display: inline-flex; align-items: center; }
+    .pin-digits input { flex: 1 1 0; max-width: 46px; height: 50px; min-width: 0; }
     .sel-bar {
       position: sticky; bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 25;
       flex-direction: column; align-items: stretch; gap: 8px;
@@ -359,12 +383,13 @@
   <header>
     <div class="brand">
       <svg viewBox="0 0 36 36" fill="none" aria-hidden="true">
-        <path d="M18 3.5C18 3.5 8 15.6 8 22.5C8 28 12.5 32.5 18 32.5C23.5 32.5 28 28 28 22.5C28 15.6 18 3.5 18 3.5Z" stroke="#A7CCF5" stroke-width="1.8" fill="rgba(167,204,245,0.12)"/>
-        <path d="M18 15V29M12 18.5L24 25.5M24 18.5L12 25.5" stroke="#F2F6FC" stroke-width="1.5" stroke-linecap="round"/>
-        <circle cx="18" cy="22" r="2" fill="#DCEBFF"/>
+        <path d="M18 3.5C18 3.5 8 15.6 8 22.5C8 28 12.5 32.5 18 32.5C23.5 32.5 28 28 28 22.5C28 15.6 18 3.5 18 3.5Z" stroke="#9ad5e8" stroke-width="1.8" fill="rgba(154,213,232,0.12)"/>
+        <path d="M18 15V29M12 18.5L24 25.5M24 18.5L12 25.5" stroke="#eaf6fb" stroke-width="1.5" stroke-linecap="round"/>
+        <circle cx="18" cy="22" r="2" fill="#dcefff"/>
       </svg>
       <span class="brand-name">SnowDrop</span>
-      <span class="ver" id="hdr-ver">v0.1.1</span>
+      <span class="ver" id="hdr-ver">v0.1.2</span>
+      <span class="badge muted" id="hdr-os" style="display:none"></span>
     </div>
     <div class="telemetry">
       <span><b id="hdr-ip">connecting</b></span>
@@ -475,10 +500,20 @@
         <button class="chip" data-dir="apps">apps</button>
         <button class="chip" data-dir="themes">themes</button>
       </div>
+      <div class="row" id="upload-dest-wrap" style="margin-bottom:10px;">
+        <label for="upload-dir-select" style="font-size:12.5px;color:var(--muted);white-space:nowrap;">Send to folder:</label>
+        <select id="upload-dir-select" style="flex:1;min-width:0;padding:8px 10px;font:13px/1.3 var(--mono);background:var(--bg);color:var(--ink);border:1px solid var(--line-strong);border-radius:6px;"></select>
+        <input type="text" id="upload-subdir" placeholder="Optional new subfolder (e.g. Artist/Album)" style="flex:1;min-width:0;">
+      </div>
       <div class="dropzone" id="file-drop">
         <div class="dz-title" id="file-drop-title">Drop files to upload to /</div>
         <div class="dz-sub">Supports multi-file batch upload directly into the active folder</div>
         <input type="file" id="file-input" multiple hidden>
+        <input type="file" id="folder-input" webkitdirectory directory multiple hidden>
+      </div>
+      <div class="row" style="gap:8px;margin-top:10px;">
+        <button class="btn sm" id="btn-choose-files">Choose Files</button>
+        <button class="btn ghost sm" id="btn-choose-folder">Choose Folder</button>
       </div>
       <div class="progress" id="file-prog"><div class="bar" id="file-bar"></div></div>
       <div class="status-box" id="file-status"></div>
@@ -511,19 +546,36 @@
   <section id="tab-settings" class="tab">
     <div class="panel">
       <div class="panel-head">
+        <h2>Disc UI Style</h2>
+        <span class="meta">CLASSIC / FROST</span>
+      </div>
+      <div class="theme-grid">
+        <button class="theme-opt" id="ui-classic" data-uistyle="classic">
+          <div style="font-weight:600">Glacier (Classic)</div>
+          <div class="item-sub">Default 2x2 card layout</div>
+        </button>
+        <button class="theme-opt" id="ui-frost" data-uistyle="frost">
+          <div style="font-weight:600">Frost (New)</div>
+          <div class="item-sub">Circular sectors, carousel &amp; droplet</div>
+        </button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
         <h2>Disc Screen Theme</h2>
         <span class="meta">SAVED TO .SNOWDROP.CONF</span>
       </div>
       <div class="theme-grid">
         <button class="theme-opt" id="th-glacier" data-theme="glacier">
-          <div class="swatch"><i style="background:#0B0C0F"></i><i style="background:#A7CCF5"></i><i style="background:#34D399"></i></div>
-          <div style="font-weight:600">Glacier (Default)</div>
-          <div class="item-sub">Minimal dark graphite &amp; snow-blue</div>
+          <div class="swatch"><i style="background:#0a141d"></i><i style="background:#9ad5e8"></i><i style="background:#78ecc4"></i></div>
+          <div style="font-weight:600">Dark</div>
+          <div class="item-sub">Icy dark graphite &amp; snow-blue</div>
         </button>
         <button class="theme-opt" id="th-joy" data-theme="joy">
-          <div class="swatch"><i style="background:#FFFBF4"></i><i style="background:#FF5E3A"></i><i style="background:#0D9488"></i></div>
-          <div style="font-weight:600">Joy Sunrise</div>
-          <div class="item-sub">Warm cream, coral &amp; mint accents</div>
+          <div class="swatch"><i style="background:#ebf4fb"></i><i style="background:#1d76ad"></i><i style="background:#148862"></i></div>
+          <div style="font-weight:600">Light</div>
+          <div class="item-sub">Icy snow-blue light theme</div>
         </button>
       </div>
       <label class="check-row">
@@ -543,7 +595,7 @@
         <button class="btn ghost" id="btn-local-upd">Install Local .zip</button>
         <input type="file" id="upd-input" accept=".zip" hidden>
       </div>
-      <div class="status-box" id="upd-status">Current version: v0.1.1 (previous binary backed up to snowdrop.prev)</div>
+      <div class="status-box" id="upd-status">Current version: v0.1.2 (previous binary backed up to snowdrop.prev)</div>
     </div>
   </section>
 </div>
@@ -580,7 +632,7 @@
     </div>
     <div class="row" style="gap:8px;">
       <button class="btn ghost" id="btn-del-cancel" style="flex:1">Cancel</button>
-      <button class="btn danger" id="btn-del-ok" style="flex:1;padding:8px 13px;font-size:13px;background:var(--err-tint);border-color:var(--err);">Delete</button>
+      <button class="btn danger" id="btn-del-ok" style="flex:1;padding:8px 13px;font-size:13px;">Delete</button>
     </div>
     <div class="status-box err" id="del-pin-err"></div>
   </div>
@@ -696,7 +748,7 @@ async function authedFetch(url, opts = {}) {
   return r;
 }
 
-function uploadWithProgress(url, blob, progSel, barSel) {
+function uploadWithProgress(url, blob, progSel, barSel, onProg) {
   return new Promise(async (resolve, reject) => {
     if (!sessionToken) await askPin();
     const run = () => {
@@ -706,7 +758,10 @@ function uploadWithProgress(url, blob, progSel, barSel) {
       $(progSel).style.display = "block";
       $(barSel).style.width = "0%";
       xhr.upload.onprogress = e => {
-        if (e.lengthComputable) $(barSel).style.width = Math.round(e.loaded * 100 / e.total) + "%";
+        if (!e.lengthComputable) return;
+        const pct = Math.round(e.loaded * 100 / e.total);
+        $(barSel).style.width = pct + "%";
+        if (typeof onProg === "function") onProg(e.loaded, e.total);
       };
       xhr.onload = async () => {
         if (xhr.status === 401) {
@@ -747,6 +802,17 @@ async function refreshStatus() {
     $("#hdr-sd").textContent = fmtBytes(d.sd_free) + " free";
     $("#hdr-bat").textContent = d.battery_pct + "%";
     if (d.version) $("#hdr-ver").textContent = "v" + d.version;
+    const osBadge = $("#hdr-os");
+    if (d.os === "diskos") {
+      osBadge.textContent = "diskOS";
+      osBadge.style.display = "inline-block";
+      const sub = $("#zip-drop .dz-sub");
+      if (sub) sub.textContent = "Validated in staging -> microSD/apps/ + auto-registered in diskOS /usr/data/apps/";
+      const zipExp = $("#zip-exp");
+      if (zipExp && zipExp.closest(".check-row")) zipExp.closest(".check-row").style.display = "none";
+      const setExp = $("#set-exp");
+      if (setExp && setExp.closest(".check-row")) setExp.closest(".check-row").style.display = "none";
+    }
   } catch (_) {}
 }
 
@@ -788,7 +854,7 @@ async function installZipBlob(blob, filename, statusSel, progSel, barSel) {
   const exp = $("#zip-exp").checked ? "1" : "0";
   setStatus(statusSel, "Uploading " + esc(filename) + "...", "");
   try {
-    const res = await uploadWithProgress("/api/install-zip?name=" + encodeURIComponent(filename) + "&exp=" + exp, blob, progSel, barSel);
+    const res = await uploadWithProgress("/api/install-zip?name=" + encodeURIComponent(filename) + "&exp=" + exp, blob, progSel, barSel, null);
     const j = JSON.parse(res.text || "{}");
     if (res.status === 200 && j.ok) {
       const shareUrl = "https://github.com/NightEXP34/SnowDrop/issues/new?template=submit-app.yml&title=" +
@@ -917,7 +983,10 @@ function normDir(d) {
 
 function joinPath(dir, name) {
   const d = normDir(dir);
-  return d ? (d + "/" + name) : name;
+  const n = normDir(name);
+  if (!d) return n;
+  if (!n) return d;
+  return d + "/" + n;
 }
 
 function isProtectedPath(p) {
@@ -1102,6 +1171,7 @@ async function deletePathsWithPin(paths, summary) {
       selectedFiles.clear();
       setStatus("#file-status", "Deleted " + (j.deleted || paths.length) + " item(s).", "ok");
       loadFiles();
+      loadDirs();
       refreshStatus();
       return;
     }
@@ -1120,6 +1190,7 @@ async function loadFiles() {
   $("#dir-label").textContent = "/" + dir;
   $("#file-drop-title").textContent = "Drop files to upload to /" + dir;
   $("#btn-up-dir").disabled = !dir;
+  syncDestSelect();
   selectedFiles.clear();
   syncSelBar();
   try {
@@ -1260,24 +1331,147 @@ $("#btn-sel-del").onclick = () => {
   deletePathsWithPin(paths, paths.length + " item(s):\n" + preview);
 };
 
-async function uploadFiles(fileList) {
-  const dir = normDir($("#file-dir").value);
-  for (let i = 0; i < fileList.length; i++) {
-    const f = fileList[i];
-    setStatus("#file-status", `Uploading (${i + 1}/${fileList.length}): ${esc(f.name)}`, "");
-    const res = await uploadWithProgress(`/api/upload?dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(f.name)}`, f, "#file-prog", "#file-bar");
-    if (res.status !== 200) { setStatus("#file-status", "Failed: " + esc(f.name), "err"); return; }
-  }
-  setStatus("#file-status", `Uploaded ${fileList.length} file(s) to /${esc(dir)}.`, "ok");
-  loadFiles(); refreshStatus();
+async function loadDirs() {
+  const sel = $("#upload-dir-select");
+  try {
+    const r = await authedFetch("/api/dirs");
+    if (!r.ok) return;
+    const dirs = await r.json();
+    const cur = normDir($("#file-dir").value);
+    sel.innerHTML = dirs.map(d => {
+      const label = d ? "/" + d : "/(root)";
+      return `<option value="${esc(d)}">${esc(label)}</option>`;
+    }).join("");
+    if (dirs.includes(cur)) sel.value = cur;
+    else sel.value = "";
+    updateDropTitle();
+  } catch (_) {}
 }
 
-const fDrop = $("#file-drop"), fInp = $("#file-input");
+function getUploadDest() {
+  return joinPath($("#upload-dir-select").value, $("#upload-subdir").value);
+}
+
+function updateDropTitle() {
+  $("#file-drop-title").textContent = "Drop files to upload to /" + getUploadDest();
+}
+
+function syncDestSelect() {
+  const sel = $("#upload-dir-select");
+  const cur = normDir($("#file-dir").value);
+  const has = Array.from(sel.options).some(o => o.value === cur);
+  sel.value = has ? cur : "";
+  updateDropTitle();
+}
+
+async function uploadFiles(items) {
+  const destRoot = getUploadDest();
+  const total = items.length;
+  let doneBytes = 0;
+  const totalBytes = items.reduce((s, it) => s + it.file.size, 0);
+  const tStart = performance.now();
+  try {
+    for (let i = 0; i < total; i++) {
+      const it = items[i];
+      const targetDir = joinPath(destRoot, it.relDir || "");
+      const label = `Uploading ${i + 1}/${total}: ${it.file.name}`;
+      setStatus("#file-status", label, "");
+      const res = await uploadWithProgress(
+        `/api/upload?dir=${encodeURIComponent(targetDir)}&name=${encodeURIComponent(it.file.name)}`,
+        it.file, "#file-prog", "#file-bar",
+        loaded => {
+          const cur = doneBytes + loaded;
+          const dt = Math.max((performance.now() - tStart) / 1000, 0.05);
+          const pct = totalBytes > 0 ? Math.min(99, Math.round(cur * 100 / totalBytes)) : 0;
+          showDlBar(label, pct, fmtBytes(cur) + " / " + fmtBytes(totalBytes) + " \u00b7 " + fmtBytes(cur / dt) + "/s", false);
+        }
+      );
+      if (res.status !== 200) {
+        hideDlBar();
+        let err = "Failed: " + it.file.name;
+        try { const j = JSON.parse(res.text || "{}"); if (j.error) err += " (" + j.error + ")"; } catch (_) {}
+        setStatus("#file-status", esc(err), "err");
+        return;
+      }
+      doneBytes += it.file.size;
+      const dt = Math.max((performance.now() - tStart) / 1000, 0.05);
+      const pct = totalBytes > 0 ? Math.round(doneBytes * 100 / totalBytes) : 100;
+      showDlBar(label, pct, fmtBytes(doneBytes) + " / " + fmtBytes(totalBytes) + " \u00b7 " + fmtBytes(doneBytes / dt) + "/s", false);
+    }
+    hideDlBar();
+    setStatus("#file-status", `Uploaded ${total} file(s) to /${esc(destRoot)}.`, "ok");
+    $("#upload-subdir").value = "";
+    loadFiles(); loadDirs(); refreshStatus();
+  } catch (e) {
+    hideDlBar();
+    setStatus("#file-status", esc((e && e.message) || "Upload failed"), "err");
+  }
+}
+
+function collectDroppedItems(dt) {
+  const out = [];
+  const entries = [];
+  if (dt.items) {
+    for (let i = 0; i < dt.items.length; i++) {
+      if (dt.items[i].kind === "file") {
+        const en = dt.items[i].webkitGetAsEntry && dt.items[i].webkitGetAsEntry();
+        if (en) entries.push(en);
+      }
+    }
+  }
+  if (!entries.length) {
+    for (let i = 0; i < dt.files.length; i++) out.push({ file: dt.files[i], relDir: "" });
+    return Promise.resolve(out);
+  }
+  const walk = (entry, parentDir) => new Promise(resolve => {
+    if (entry.isFile) {
+      entry.file(f => { out.push({ file: f, relDir: parentDir }); resolve(); }, () => resolve());
+    } else if (entry.isDirectory) {
+      const subDir = parentDir ? (parentDir + "/" + entry.name) : entry.name;
+      const reader = entry.createReader();
+      const kids = [];
+      const readBatch = () => reader.readEntries(batch => {
+        if (!batch.length) {
+          Promise.all(kids.map(k => walk(k, subDir))).then(() => resolve());
+          return;
+        }
+        kids.push(...batch);
+        readBatch();
+      }, () => resolve());
+      readBatch();
+    } else resolve();
+  });
+  return Promise.all(entries.map(en => walk(en, ""))).then(() => out);
+}
+
+const fDrop = $("#file-drop"), fInp = $("#file-input"), folderInp = $("#folder-input");
 fDrop.onclick = () => fInp.click();
 fDrop.ondragover = e => { e.preventDefault(); fDrop.classList.add("over"); };
 fDrop.ondragleave = () => fDrop.classList.remove("over");
-fDrop.ondrop = e => { e.preventDefault(); fDrop.classList.remove("over"); if (e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files); };
-fInp.onchange = () => { if (fInp.files.length) uploadFiles(fInp.files); fInp.value = ""; };
+fDrop.ondrop = async e => {
+  e.preventDefault(); fDrop.classList.remove("over");
+  if (!e.dataTransfer) return;
+  const items = await collectDroppedItems(e.dataTransfer);
+  if (items.length) uploadFiles(items);
+};
+fInp.onchange = () => {
+  if (fInp.files.length) uploadFiles(Array.from(fInp.files).map(f => ({ file: f, relDir: "" })));
+  fInp.value = "";
+};
+folderInp.onchange = () => {
+  const items = Array.from(folderInp.files).map(f => {
+    const parts = String(f.webkitRelativePath || "").split("/");
+    if (parts.length > 1) parts.pop();
+    else parts.length = 0;
+    return { file: f, relDir: normDir(parts.join("/")) };
+  });
+  if (items.length) uploadFiles(items);
+  folderInp.value = "";
+};
+$("#btn-choose-files").onclick = e => { e.stopPropagation(); fInp.click(); };
+$("#btn-choose-folder").onclick = e => { e.stopPropagation(); folderInp.click(); };
+$("#upload-dir-select").onchange = updateDropTitle;
+$("#upload-subdir").oninput = updateDropTitle;
 $("#btn-browse").onclick = loadFiles;
 $("#btn-up-dir").onclick = () => {
   const d = normDir($("#file-dir").value);
@@ -1297,7 +1491,7 @@ $("#btn-new-folder").onclick = async () => {
     body: JSON.stringify({ path: target })
   });
   const j = await r.json().catch(() => ({}));
-  if (r.ok && j.ok) { setStatus("#file-status", "Created /" + esc(target), "ok"); loadFiles(); }
+  if (r.ok && j.ok) { setStatus("#file-status", "Created /" + esc(target), "ok"); loadFiles(); loadDirs(); }
   else setStatus("#file-status", esc(j.error || "Could not create folder"), "err");
 };
 $$(".chip").forEach(c => c.onclick = () => { $("#file-dir").value = c.dataset.dir; loadFiles(); });
@@ -1310,6 +1504,9 @@ async function loadSettings() {
     const s = await r.json();
     $("#th-glacier").classList.toggle("active", s.theme !== "joy");
     $("#th-joy").classList.toggle("active", s.theme === "joy");
+    const uistyle = s.ui_style === "frost" ? "frost" : "classic";
+    $("#ui-classic").classList.toggle("active", uistyle === "classic");
+    $("#ui-frost").classList.toggle("active", uistyle === "frost");
     $("#set-exp").checked = !!s.exp_register;
     $("#zip-exp").checked = !!s.exp_register;
     if (s.update_repo) $("#upd-repo").textContent = s.update_repo;
@@ -1322,7 +1519,8 @@ async function saveSettings(patch) {
   else setStatus("#set-status", "Failed to save settings", "err");
 }
 
-$$(".theme-opt").forEach(b => b.onclick = () => saveSettings({ theme: b.dataset.theme }));
+$$(".theme-opt[data-theme]").forEach(b => b.onclick = () => saveSettings({ theme: b.dataset.theme }));
+$$(".theme-opt[data-uistyle]").forEach(b => b.onclick = () => saveSettings({ ui_style: b.dataset.uistyle }));
 $("#set-exp").onchange = () => saveSettings({ exp_register: $("#set-exp").checked });
 
 $("#btn-check-upd").onclick = async () => {
@@ -1343,7 +1541,7 @@ $("#btn-check-upd").onclick = async () => {
     if (asset && $("#do-self-upd")) {
       $("#do-self-upd").onclick = async () => {
         const blob = await (await fetch(asset.browser_download_url)).blob();
-        const r = await uploadWithProgress("/api/self-update", blob, "#zip-prog", "#zip-bar");
+        const r = await uploadWithProgress("/api/self-update", blob, "#zip-prog", "#zip-bar", null);
         setStatus("#upd-status", r.status === 200 ? "Updated! Restart SnowDrop on Disc." : "Update failed.", r.status === 200 ? "ok" : "err");
       };
     }
@@ -1354,7 +1552,7 @@ $("#btn-local-upd").onclick = () => $("#upd-input").click();
 $("#upd-input").onchange = async () => {
   const f = $("#upd-input").files[0];
   if (!f) return;
-  const r = await uploadWithProgress("/api/self-update", f, "#zip-prog", "#zip-bar");
+  const r = await uploadWithProgress("/api/self-update", f, "#zip-prog", "#zip-bar", null);
   setStatus("#upd-status", r.status === 200 ? "Updated from local .zip! Restart SnowDrop." : "Update failed.", r.status === 200 ? "ok" : "err");
   $("#upd-input").value = "";
 };
@@ -1363,6 +1561,7 @@ $("#upd-input").onchange = async () => {
   if (!sessionToken) await askPin();
   refreshStatus();
   loadApps();
+  loadDirs();
 })();
 </script>
 </body>

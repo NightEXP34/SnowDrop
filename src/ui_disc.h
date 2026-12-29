@@ -20,7 +20,8 @@ typedef enum {
     SD_VIEW_CONFIRM,
     SD_VIEW_TRANSFER,
     SD_VIEW_DONE,
-    SD_VIEW_ERROR
+    SD_VIEW_ERROR,
+    SD_VIEW_OFFLINE
 } sd_ui_view_t;
 
 #define SD_STORE_MAX  16
@@ -126,6 +127,7 @@ typedef struct {
     int app_is_self;            /* 1 if SnowDrop itself (REMOVE locked) */
     int app_can_update;         /* 1 if updateable from GitHub */
     int app_total;              /* real count of folders in /apps */
+    int offline_target;         /* 0=DROP, 1=STORE for SD_VIEW_OFFLINE retry */
     sd_srv_status_t srv;
 } sd_ui_state_t;
 

@@ -4,6 +4,8 @@
 #endif
 
 #include "ui_disc.h"
+#include "ui_frost.h"
+#include "wifi_mgr.h"
 #include "qr_mini.h"
 #include "font_aa.h"
 
@@ -81,33 +83,33 @@ static const sd_pal_t PAL_GLACIER = {
     .qr_fg          = RGB(0x0A, 0x0B, 0x0E),
 };
 
-/* Theme 2: JOY — warm sunrise cream, coral-pop, mint, berry & sunny marigold */
+/* Theme 2: JOY (Light mode) — icy snow-blue light, zero orange */
 static const sd_pal_t PAL_JOY = {
-    .bg_center      = RGB(0xFF, 0xFB, 0xF4),
-    .bg_edge        = RGB(0xFC, 0xE7, 0xD2),
-    .tick_maj       = RGB(0xDC, 0xC1, 0xA6),
-    .tick_min       = RGB(0xEC, 0xD8, 0xC3),
-    .track          = RGB(0xF0, 0xDC, 0xC6),
-    .card           = RGB(0xFF, 0xFF, 0xFF),
-    .card_hi        = RGB(0xFF, 0xF1, 0xE6),
-    .border         = RGB(0xE8, 0xD3, 0xBD),
-    .text           = RGB(0x26, 0x1B, 0x2E),
-    .muted          = RGB(0x6B, 0x58, 0x74),
-    .dim            = RGB(0x9A, 0x85, 0x9F),
-    .primary        = RGB(0xFF, 0x5E, 0x3A),
-    .primary_glow   = RGB(0xFF, 0xBD, 0xA8),
-    .secondary      = RGB(0x7C, 0x3A, 0xED),
-    .secondary_glow = RGB(0xC4, 0xB5, 0xFD),
-    .ok             = RGB(0x0D, 0x94, 0x88),
-    .ok_bg          = RGB(0xE0, 0xF7, 0xF4),
-    .ok_text        = RGB(0x0F, 0x76, 0x6E),
-    .warn           = RGB(0xEA, 0x8C, 0x00),
-    .warn_bg        = RGB(0xFF, 0xF3, 0xD6),
-    .err            = RGB(0xE1, 0x1D, 0x48),
-    .err_bg         = RGB(0xFF, 0xE4, 0xEA),
-    .err_text       = RGB(0xBE, 0x12, 0x3C),
+    .bg_center      = RGB(0xEC, 0xF4, 0xFB),
+    .bg_edge        = RGB(0xDC, 0xEB, 0xF7),
+    .tick_maj       = RGB(0xA7, 0xC6, 0xDF),
+    .tick_min       = RGB(0xC9, 0xDF, 0xF2),
+    .track          = RGB(0xC9, 0xDF, 0xF2),
+    .card           = RGB(0xDC, 0xEB, 0xF7),
+    .card_hi        = RGB(0xC9, 0xDF, 0xF2),
+    .border         = RGB(0xA7, 0xC6, 0xDF),
+    .text           = RGB(0x0D, 0x22, 0x33),
+    .muted          = RGB(0x4E, 0x6C, 0x82),
+    .dim            = RGB(0x7A, 0x96, 0xAB),
+    .primary        = RGB(0x1B, 0x76, 0xB0),
+    .primary_glow   = RGB(0x9C, 0xC9, 0xE8),
+    .secondary      = RGB(0x15, 0x8F, 0x69),
+    .secondary_glow = RGB(0x9B, 0xD9, 0xC4),
+    .ok             = RGB(0x15, 0x8F, 0x69),
+    .ok_bg          = RGB(0xDD, 0xF2, 0xEA),
+    .ok_text        = RGB(0x0E, 0x5E, 0x45),
+    .warn           = RGB(0x9E, 0x6C, 0x14),
+    .warn_bg        = RGB(0xF5, 0xEA, 0xD3),
+    .err            = RGB(0xC2, 0x3B, 0x56),
+    .err_bg         = RGB(0xF7, 0xDE, 0xE4),
+    .err_text       = RGB(0x8E, 0x24, 0x39),
     .qr_bg          = RGB(0xFF, 0xFF, 0xFF),
-    .qr_fg          = RGB(0x26, 0x1B, 0x2E),
+    .qr_fg          = RGB(0x0D, 0x22, 0x33),
 };
 
 static sd_ui_fb_t g_bg_lut[2];
@@ -689,19 +691,24 @@ static void screen_menu(uint32_t *px, const sd_ui_state_t *ui, const sd_pal_t *p
     static const char *subs[4]   = { "WEB & PIN", "GET APPS", "MANAGE", "SD FOLDER" };
     uint32_t acc[4] = { p->primary, p->secondary, p->ok, p->warn };
 
+    int wifi = ui->srv.ip[0] && strcmp(ui->srv.ip, "0.0.0.0") != 0;
+
     for (int i = 0; i < 4; i++) {
         int sel = (ui->menu_sel == i);
+        int dim = (!wifi && (i == 0 || i == 1));
         int x = tx[i], y = ty[i], w = 112, h = 86;
         int prs = ui_pressed_in(ui, x, y, w, h);
         uint32_t bg = prs ? press_dim(sel ? p->card_hi : p->card) : (sel ? p->card_hi : p->card);
         fill_rrect(px, x, y, w, h, 18.0f, bg);
-        stroke_rrect(px, x, y, w, h, 18.0f, (sel || prs) ? 1.8f : 1.0f, (sel || prs) ? acc[i] : p->border);
+        stroke_rrect(px, x, y, w, h, 18.0f, (sel || prs) ? 1.8f : 1.0f,
+                     dim ? p->border : ((sel || prs) ? acc[i] : p->border));
 
         float icx = (float)x + w * 0.5f, icy = (float)y + 28.0f;
-        if (i == 0) draw_icon_drop(px, icx, icy, acc[i]);
-        else if (i == 1) draw_icon_store(px, icx, icy, acc[i], bg);
-        else if (i == 2) draw_icon_apps(px, icx, icy, acc[i]);
-        else draw_icon_folder(px, icx, icy, acc[i], bg);
+        uint32_t ic = dim ? p->dim : acc[i];
+        if (i == 0) draw_icon_drop(px, icx, icy, ic);
+        else if (i == 1) draw_icon_store(px, icx, icy, ic, bg);
+        else if (i == 2) draw_icon_apps(px, icx, icy, ic);
+        else draw_icon_folder(px, icx, icy, ic, bg);
 
         if (i == 2 && ui->srv.apps_count > 0) {
             fill_circle(px, x + w - 16.0f, y + 16.0f, 8.5f, p->ok_bg);
@@ -711,8 +718,11 @@ static void screen_menu(uint32_t *px, const sd_ui_state_t *ui, const sd_pal_t *p
             draw_text_c(px, x + w - 16, y + 13, cnt, 1, p->ok_text, 0);
         }
 
-        draw_text_c(px, x + w / 2, y + 52, labels[i], 1, p->text, 2);
-        draw_text_c(px, x + w / 2, y + 68, subs[i], 1, sel ? acc[i] : p->dim, 1);
+        draw_text_c(px, x + w / 2, y + 52, labels[i], 1, dim ? p->dim : p->text, 2);
+        if (dim)
+            draw_text_c(px, x + w / 2, y + 68, "NO WI-FI", 1, p->warn, 1);
+        else
+            draw_text_c(px, x + w / 2, y + 68, subs[i], 1, sel ? acc[i] : p->dim, 1);
     }
 
     char free_s[24], foot[64];
@@ -1172,44 +1182,60 @@ static void screen_settings(uint32_t *px, const sd_ui_state_t *ui, const sd_pal_
     ring_arc(px, 165.0f, 6.0f, 0.50f, p->warn, p->primary_glow);
     draw_header(px, "SETUP", &ui->srv, p);
 
-    /* Row 0: Theme toggle (x=46..314, y=92..156) */
+    /* Row 0: UI Style (x=46..314, y=76..126) */
     {
         int sel = (ui->settings_sel == 0);
-        int prs = ui_pressed_in(ui, 46, 92, 268, 64);
-        fill_rrect(px, 46, 92, 268, 64, 16.0f, prs ? press_dim(p->card_hi) : (sel ? p->card_hi : p->card));
-        stroke_rrect(px, 46, 92, 268, 64, 16.0f, (sel || prs) ? 1.6f : 1.0f,
+        int prs = ui_pressed_in(ui, 46, 76, 268, 50);
+        fill_rrect(px, 46, 76, 268, 50, 16.0f, prs ? press_dim(p->card_hi) : (sel ? p->card_hi : p->card));
+        stroke_rrect(px, 46, 76, 268, 50, 16.0f, (sel || prs) ? 1.6f : 1.0f,
                      (sel || prs) ? p->primary : p->border);
-        draw_text(px, 62, 108, "UI THEME", 1, p->text, 1);
-        draw_text(px, 62, 130, "TAP TO SWITCH", 1, p->muted, 1);
+        draw_text(px, 62, 92, "UI STYLE", 1, p->text, 1);
 
-        const char *tname = (ui->srv.theme == SD_THEME_JOY) ? "JOY" : "GLACIER";
+        const char *sname = (ui->srv.ui_style == SD_UI_FROST) ? "FROST" : "GLACIER";
         int bw = 74, bx = 46 + 268 - bw - 14;
-        fill_rrect(px, bx, 112, bw, 24, 12.0f, p->primary);
-        draw_text_c(px, bx + bw / 2, 120, tname, 1,
+        fill_rrect(px, bx, 89, bw, 24, 12.0f, p->primary);
+        draw_text_c(px, bx + bw / 2, 97, sname, 1,
                     (ui->srv.theme == SD_THEME_JOY) ? RGB(0xFF, 0xFF, 0xFF) : RGB(0x0A, 0x0B, 0x0E), 1);
     }
 
-    /* Row 1: Self-Update from GitHub (x=46..314, y=168..232) */
+    /* Row 1: Appearance (x=46..314, y=136..186) */
     {
         int sel = (ui->settings_sel == 1);
-        int prs = ui_pressed_in(ui, 46, 168, 268, 64);
-        fill_rrect(px, 46, 168, 268, 64, 16.0f, prs ? press_dim(p->card_hi) : (sel ? p->card_hi : p->card));
-        stroke_rrect(px, 46, 168, 268, 64, 16.0f, (sel || prs) ? 1.6f : 1.0f,
+        int prs = ui_pressed_in(ui, 46, 136, 268, 50);
+        fill_rrect(px, 46, 136, 268, 50, 16.0f, prs ? press_dim(p->card_hi) : (sel ? p->card_hi : p->card));
+        stroke_rrect(px, 46, 136, 268, 50, 16.0f, (sel || prs) ? 1.6f : 1.0f,
+                     (sel || prs) ? p->primary : p->border);
+        draw_text(px, 62, 152, "APPEARANCE", 1, p->text, 1);
+
+        const char *tname = (ui->srv.theme == SD_THEME_JOY) ? "LIGHT" : "DARK";
+        int bw = 64, bx = 46 + 268 - bw - 14;
+        fill_rrect(px, bx, 149, bw, 24, 12.0f, p->primary);
+        draw_text_c(px, bx + bw / 2, 157, tname, 1,
+                    (ui->srv.theme == SD_THEME_JOY) ? RGB(0xFF, 0xFF, 0xFF) : RGB(0x0A, 0x0B, 0x0E), 1);
+    }
+
+    /* Row 2: Self-Update from GitHub (x=46..314, y=196..246) */
+    {
+        int sel = (ui->settings_sel == 2);
+        int prs = ui_pressed_in(ui, 46, 196, 268, 50);
+        fill_rrect(px, 46, 196, 268, 50, 16.0f, prs ? press_dim(p->card_hi) : (sel ? p->card_hi : p->card));
+        stroke_rrect(px, 46, 196, 268, 50, 16.0f, (sel || prs) ? 1.6f : 1.0f,
                      (sel || prs) ? p->ok : p->border);
-        draw_text(px, 62, 184, "SELF-UPDATE", 1, p->text, 1);
-        draw_text(px, 62, 206, "NightEXP34/SnowDrop", 1, p->muted, 0);
+        draw_text(px, 62, 212, "SELF-UPDATE", 1, p->text, 1);
 
         int bw = 64, bx = 46 + 268 - bw - 14;
-        fill_rrect(px, bx, 188, bw, 24, 12.0f, p->ok_bg);
-        stroke_rrect(px, bx, 188, bw, 24, 12.0f, 1.0f, p->ok);
-        draw_text_c(px, bx + bw / 2, 196, "CHECK", 1, p->ok_text, 1);
+        fill_rrect(px, bx, 209, bw, 24, 12.0f, p->ok_bg);
+        stroke_rrect(px, bx, 209, bw, 24, 12.0f, 1.0f, p->ok);
+        draw_text_c(px, bx + bw / 2, 217, "CHECK", 1, p->ok_text, 1);
     }
 
     char free_s[24], vfoot[64];
     fmt_bytes(ui->srv.sd_free, free_s, sizeof(free_s));
     snprintf(vfoot, sizeof(vfoot), "SNOWDROP v%s  -  %s FREE", SNOWDROP_VERSION, free_s);
     draw_text_c(px, 180, 256, vfoot, 1, p->muted, 1);
-    draw_text_c(px, 180, 278, "FIIO SNOWSKY DISC  -  STOCK 2.73", 1, p->dim, 0);
+    draw_text_c(px, 180, 278,
+                os_is_diskos() ? "FIIO SNOWSKY DISC  -  DISKOS" : "FIIO SNOWSKY DISC  -  STOCK 2.73",
+                1, p->dim, 0);
     draw_text_c(px, 180, 304, "SWIPE RIGHT TO BACK", 1, p->dim, 1);
 }
 
@@ -1608,12 +1634,17 @@ static void screen_done(uint32_t *px, const sd_ui_state_t *ui, const sd_pal_t *p
                 1, p->ok_text, 1);
 
     if (ui->done_kind == SD_DONE_NEW_APP) {
-        char path_hint[72];
-        snprintf(path_hint, sizeof(path_hint), "apps/%s/app.json",
-                 ui->done_folder[0] ? ui->done_folder : "<app>");
-        draw_text_c(px, 180, 232, "1-TIME: OPEN FILE BROWSER", 1, p->text, 1);
-        draw_text_c(px, 180, 252, path_hint, 1, p->primary, 1);
-        draw_text_c(px, 180, 272, "FUTURE UPDATES ARE AUTOMATIC", 1, p->dim, 0);
+        if (os_is_diskos()) {
+            draw_text_c(px, 180, 238, "ADDED TO DISKOS APPS MENU", 1, p->text, 1);
+            draw_text_c(px, 180, 258, "LAUNCH FROM DISKOS APPS", 1, p->primary, 1);
+        } else {
+            char path_hint[72];
+            snprintf(path_hint, sizeof(path_hint), "apps/%s/app.json",
+                     ui->done_folder[0] ? ui->done_folder : "<app>");
+            draw_text_c(px, 180, 232, "1-TIME: OPEN FILE BROWSER", 1, p->text, 1);
+            draw_text_c(px, 180, 252, path_hint, 1, p->primary, 1);
+            draw_text_c(px, 180, 272, "FUTURE UPDATES ARE AUTOMATIC", 1, p->dim, 0);
+        }
     } else if (ui->done_kind == SD_DONE_UPDATED) {
         draw_text_c(px, 180, 238, "READY TO USE", 1, p->text, 1);
         draw_text_c(px, 180, 258, "NO FILE BROWSER NEEDED", 1, p->muted, 1);
@@ -1666,11 +1697,40 @@ static void screen_error(uint32_t *px, const sd_ui_state_t *ui, const sd_pal_t *
     draw_text_c(px, 180, 296, "TAP TO GO BACK", 1, p->dim, 1);
 }
 
+/* ---------- Screen 10: OFFLINE (no Wi-Fi) ---------- */
+
+static void screen_offline(uint32_t *px, const sd_ui_state_t *ui, const sd_pal_t *p)
+{
+    stroke_circle(px, CX, CY, 165.0f, 6.0f, p->track);
+    ring_arc(px, 165.0f, 6.0f, 0.15f, p->warn, 0);
+    draw_header(px, "OFFLINE", &ui->srv, p);
+
+    fill_circle(px, CX, 104.0f, 26.0f, p->warn_bg);
+    stroke_circle(px, CX, 104.0f, 26.0f, 1.8f, p->warn);
+    draw_wifi(px, 174, 92, p->warn);
+
+    draw_text_c(px, 180, 146, "NO WI-FI", 2, p->text, 1);
+    draw_text_c(px, 180, 176, "CONNECT WI-FI IN SETTINGS", 1, p->muted, 1);
+    draw_text_c(px, 180, 196, "NEEDED FOR DROP AND STORE", 1, p->dim, 1);
+
+    int rprs = ui_pressed_in(ui, 50, 214, 124, 44);
+    int bprs = ui_pressed_in(ui, 186, 214, 124, 44);
+    fill_rrect(px, 50, 214, 124, 44, 16.0f, rprs ? press_dim(p->primary) : p->primary);
+    draw_text_c(px, 112, 231, "RETRY", 1,
+                (ui->srv.theme == SD_THEME_JOY) ? RGB(0xFF, 0xFF, 0xFF) : RGB(0x0A, 0x0B, 0x0E), 2);
+    fill_rrect(px, 186, 214, 124, 44, 16.0f, bprs ? press_dim(p->card_hi) : p->card_hi);
+    stroke_rrect(px, 186, 214, 124, 44, 16.0f, 1.2f, p->border);
+    draw_text_c(px, 248, 231, "BACK", 1, p->muted, 2);
+
+    draw_text_c(px, 180, 300, "AUTO-RECONNECTS ONCE LINKED", 1, p->dim, 1);
+}
+
 /* ---------- Public Entry Points ---------- */
 
 void sd_ui_render_state(sd_ui_fb_t *fb, const sd_ui_state_t *ui, uint32_t tick_ms)
 {
     (void)tick_ms;
+    if (ui->srv.ui_style == SD_UI_FROST && ui_frost_render(fb, ui)) return;
     sd_theme_t theme = ui->srv.theme;
     int idx = (theme == SD_THEME_JOY) ? 1 : 0;
     if (!g_bg_ready[idx]) init_bg_lut(theme);
@@ -1692,6 +1752,7 @@ void sd_ui_render_state(sd_ui_fb_t *fb, const sd_ui_state_t *ui, uint32_t tick_m
     case SD_VIEW_TRANSFER: screen_transfer(fb->pixels, ui, p); break;
     case SD_VIEW_DONE:     screen_done(fb->pixels, ui, p); break;
     case SD_VIEW_ERROR:    screen_error(fb->pixels, ui, p); break;
+    case SD_VIEW_OFFLINE:  screen_offline(fb->pixels, ui, p); break;
     }
 }
 

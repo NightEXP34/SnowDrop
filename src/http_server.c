@@ -187,6 +187,7 @@ static void send_head(int fd, int code, const char *ctype, uint64_t len)
                      "HTTP/1.1 %d OK\r\n"
                      "Content-Type: %s\r\n"
                      "Content-Length: %llu\r\n"
+                     "Cache-Control: no-store, no-cache, must-revalidate\r\n"
                      "Connection: close\r\n"
                      "\r\n",
                      code, ctype, (unsigned long long)len);
@@ -333,6 +334,8 @@ static void settings_load(sd_srv_t *srv)
         while (vl && (val[vl - 1] == '\n' || val[vl - 1] == '\r')) val[--vl] = '\0';
         if (!strcmp(key, "theme")) {
             srv->st.theme = !strcmp(val, "joy") ? SD_THEME_JOY : SD_THEME_GLACIER;
+        } else if (!strcmp(key, "ui_style")) {
+            srv->st.ui_style = !strcmp(val, "frost") ? SD_UI_FROST : SD_UI_CLASSIC;
         } else if (!strcmp(key, "exp_register")) {
             srv->st.exp_register = val[0] == '1';
         } else if (!strcmp(key, "update_repo") && vl && vl < sizeof(srv->st.update_repo)) {
@@ -352,8 +355,9 @@ static int settings_save(const sd_srv_t *srv)
     if (fd < 0) return -1;
     char body[320];
     int n = snprintf(body, sizeof(body),
-        "theme=%s\nexp_register=%d\nupdate_repo=%s\n",
+        "theme=%s\nui_style=%s\nexp_register=%d\nupdate_repo=%s\n",
         srv->st.theme == SD_THEME_JOY ? "joy" : "glacier",
+        srv->st.ui_style == SD_UI_FROST ? "frost" : "classic",
         srv->st.exp_register, srv->st.update_repo);
     if (n < 0 || write_all(fd, body, (size_t)n) < 0) { close(fd); unlink(tmp); return -1; }
     fsync(fd);
@@ -367,8 +371,9 @@ static int settings_save(const sd_srv_t *srv)
 static void settings_json(const sd_srv_t *srv, char *out, size_t cap)
 {
     snprintf(out, cap,
-        "{\"theme\":\"%s\",\"exp_register\":%s,\"update_repo\":\"%s\",\"version\":\"%s\"}",
+        "{\"theme\":\"%s\",\"ui_style\":\"%s\",\"exp_register\":%s,\"update_repo\":\"%s\",\"version\":\"%s\"}",
         srv->st.theme == SD_THEME_JOY ? "joy" : "glacier",
+        srv->st.ui_style == SD_UI_FROST ? "frost" : "classic",
         srv->st.exp_register ? "true" : "false",
         srv->st.update_repo, srv->st.version);
 }
@@ -443,6 +448,7 @@ int sd_srv_start(sd_srv_t *srv)
     socklen_t rl = sizeof(real);
     if (getsockname(fd, (struct sockaddr *)&real, &rl) == 0)
         srv->port = ntohs(real.sin_port);
+    srv->st.port = srv->port;
     srv->listen_fd = fd;
 
     wifi_get_ip(srv->st.ip, sizeof(srv->st.ip));
@@ -467,6 +473,16 @@ void sd_srv_set_theme(sd_srv_t *srv, sd_theme_t theme)
 {
     pthread_mutex_lock(&srv->lock);
     srv->st.theme = theme;
+    settings_save(srv);
+    srv->st.ui_gen++;
+    pthread_mutex_unlock(&srv->lock);
+}
+
+void sd_srv_set_ui_style(sd_srv_t *srv, sd_ui_style_t style)
+{
+    pthread_mutex_lock(&srv->lock);
+    srv->st.ui_style = style;
+    settings_save(srv);
     srv->st.ui_gen++;
     pthread_mutex_unlock(&srv->lock);
 }
@@ -475,7 +491,30 @@ void sd_srv_set_exp_register(sd_srv_t *srv, int enabled)
 {
     pthread_mutex_lock(&srv->lock);
     srv->st.exp_register = enabled ? 1 : 0;
+    settings_save(srv);
     srv->st.ui_gen++;
+    pthread_mutex_unlock(&srv->lock);
+}
+
+void sd_srv_set_ip(sd_srv_t *srv, const char *ip)
+{
+    if (!ip) ip = "";
+    pthread_mutex_lock(&srv->lock);
+    if (strcmp(srv->st.ip, ip) != 0) {
+        snprintf(srv->st.ip, sizeof(srv->st.ip), "%s", ip);
+        srv->st.ui_gen++;
+    }
+    pthread_mutex_unlock(&srv->lock);
+}
+
+void sd_srv_set_battery(sd_srv_t *srv, int pct, int is_charging)
+{
+    pthread_mutex_lock(&srv->lock);
+    if (srv->st.battery_pct != pct || srv->st.is_charging != is_charging) {
+        srv->st.battery_pct = pct;
+        srv->st.is_charging = is_charging;
+        srv->st.ui_gen++;
+    }
     pthread_mutex_unlock(&srv->lock);
 }
 
@@ -497,10 +536,6 @@ void sd_srv_get_status(const sd_srv_t *srv, sd_srv_status_t *out)
 {
     sd_srv_t *m = (sd_srv_t *)srv;
     pthread_mutex_lock(&m->lock);
-    if (m->st.ip[0] == '\0' || strcmp(m->st.ip, "0.0.0.0") == 0) {
-        wifi_get_ip(m->st.ip, sizeof(m->st.ip));
-        m->st.ui_gen++;
-    }
     *out = m->st;
     pthread_mutex_unlock(&m->lock);
 }
@@ -634,14 +669,16 @@ static void handle_status(sd_srv_t *srv, int fd)
         "{\"ip\":\"%s\",\"port\":%d,\"sd_root\":\"%s\",\"sd_free\":%llu,"
         "\"sd_total\":%llu,\"battery_pct\":%d,\"is_charging\":%d,"
         "\"apps_count\":%d,\"mode\":%d,\"last_event\":\"%s\","
-        "\"theme\":\"%s\",\"version\":\"%s\",\"pin_required\":true}",
+        "\"theme\":\"%s\",\"ui_style\":\"%s\",\"version\":\"%s\",\"os\":\"%s\",\"pin_required\":true}",
         srv->st.ip, srv->port, srv->sd_root,
         (unsigned long long)srv->st.sd_free,
         (unsigned long long)srv->st.sd_total,
         srv->st.battery_pct, srv->st.is_charging,
         srv->st.apps_count, (int)srv->st.mode, srv->st.last_event,
         srv->st.theme == SD_THEME_JOY ? "joy" : "glacier",
-        srv->st.version);
+        srv->st.ui_style == SD_UI_FROST ? "frost" : "classic",
+        srv->st.version,
+        os_is_diskos() ? "diskos" : "stockos");
     pthread_mutex_unlock(&srv->lock);
     if (n > 0) send_json(fd, 200, body);
 }
@@ -660,6 +697,12 @@ static void handle_catalog(int fd)
         "\"verified_tag\":\"V0.2.2\",\"verified_commit\":\"e12fb229\","
         "\"audit_note\":\"No telemetry; wlan0-only SFTP with os.Root path jail\","
         "\"repo\":\"https://github.com/JackLiu56/DiscTransfer\","
+        "\"zip_url\":\"\"},"
+        "{\"name\":\"SnowBoy\",\"author\":\"NightEXP34\","
+        "\"repo_slug\":\"NightEXP34/SnowBoy\",\"verified\":true,"
+        "\"verified_tag\":\"v0.1.1\",\"verified_commit\":\"3031112a\","
+        "\"audit_note\":\"Offline GB/GBC/GBA emulator (gambatte + gpsp); local /ROMs saves only, no network\","
+        "\"repo\":\"https://github.com/NightEXP34/SnowBoy\","
         "\"zip_url\":\"\"}]";
     send_json(fd, 200, body);
 }
@@ -787,6 +830,8 @@ static void handle_delete_app(sd_srv_t *srv, const http_req_t *req, int fd)
         send_json(fd, 500, "{\"error\":\"delete_failed\"}");
         return;
     }
+    if (os_is_diskos())
+        diskos_remove_app_conf(folder);
     pthread_mutex_lock(&srv->lock);
     srv->st.apps_count = count_apps(srv->sd_root);
     pthread_mutex_unlock(&srv->lock);
@@ -934,6 +979,63 @@ static int fs_strip_slashes(char *p)
     return 0;
 }
 
+/* GET /api/dirs: recursive folder listing up to depth 2 for the upload
+ * destination picker. Always includes "" (root) as the first entry. */
+typedef struct { char rel[256]; } dir_entry_t;
+
+static int dir_entry_cmp(const void *a, const void *b)
+{
+    return strcmp(((const dir_entry_t *)a)->rel, ((const dir_entry_t *)b)->rel);
+}
+
+static void scan_dirs(const char *abs, const char *rel, int depth,
+                      dir_entry_t *out, int *count)
+{
+    if (*count >= 128 || depth > 2) return;
+    DIR *d = opendir(abs);
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL && *count < 128) {
+        if (e->d_name[0] == '.') continue;
+        char cabs[512], crel[256];
+        snprintf(cabs, sizeof(cabs), "%s/%s", abs, e->d_name);
+        if (rel[0]) snprintf(crel, sizeof(crel), "%s/%s", rel, e->d_name);
+        else snprintf(crel, sizeof(crel), "%s", e->d_name);
+        if (fs_is_protected(crel)) continue;
+        struct stat st;
+        if (stat(cabs, &st) < 0 || !S_ISDIR(st.st_mode)) continue;
+        snprintf(out[*count].rel, sizeof(out[*count].rel), "%s", crel);
+        (*count)++;
+        scan_dirs(cabs, crel, depth + 1, out, count);
+    }
+    closedir(d);
+}
+
+static void handle_dirs(sd_srv_t *srv, int fd)
+{
+    static dir_entry_t entries[128];
+    int count = 0;
+    scan_dirs(srv->sd_root, "", 1, entries, &count);
+    qsort(entries, (size_t)count, sizeof(entries[0]), dir_entry_cmp);
+    char body[16384];
+    size_t o = 0;
+    body[o++] = '[';
+    body[o++] = '"';
+    body[o++] = '"';
+    for (int i = 0; i < count && o < sizeof(body) - 520; i++) {
+        char esc[512];
+        json_escape(esc, sizeof(esc), entries[i].rel);
+        int nw = snprintf(body + o, sizeof(body) - o - 2, ",\"%s\"", esc);
+        if (nw > 0 && o + (size_t)nw < sizeof(body) - 2)
+            o += (size_t)nw;
+        else
+            break;
+    }
+    body[o++] = ']';
+    body[o] = '\0';
+    send_json(fd, 200, body);
+}
+
 static void handle_files(sd_srv_t *srv, const http_req_t *req, int fd)
 {
     char dirrel[256] = "";
@@ -984,8 +1086,19 @@ static void handle_upload(sd_srv_t *srv, const http_req_t *req, int fd)
     char tmp[256];
     if (query_get(req, "dir", tmp, sizeof(tmp)))
         snprintf(dirrel, sizeof(dirrel), "%s", tmp);
-    if (!query_get(req, "name", name, sizeof(name)) || !name[0] || fat_guard(name) ||
-        path_guard(dirrel) || fs_is_protected(dirrel)) {
+    if (!query_get(req, "name", name, sizeof(name)) || !name[0] || fat_guard(name)) {
+        send_json(fd, 400, "{\"error\":\"bad_params\"}");
+        return;
+    }
+    fs_strip_slashes(dirrel);
+    if (path_guard(dirrel) || fs_is_protected(dirrel)) {
+        send_json(fd, 400, "{\"error\":\"bad_params\"}");
+        return;
+    }
+    char combined[300];
+    if (dirrel[0]) snprintf(combined, sizeof(combined), "%s/%s", dirrel, name);
+    else snprintf(combined, sizeof(combined), "%s", name);
+    if (fs_is_protected(combined)) {
         send_json(fd, 400, "{\"error\":\"bad_params\"}");
         return;
     }
@@ -1014,9 +1127,22 @@ static void handle_upload(sd_srv_t *srv, const http_req_t *req, int fd)
         send_json(fd, 500, "{\"error\":\"open_failed\"}");
         return;
     }
+    pthread_mutex_lock(&srv->lock);
+    srv->st.mode = SD_MODE_UPLOADING;
+    snprintf(srv->st.active_name, sizeof(srv->st.active_name), "%s", name);
+    srv->st.bytes_done = 0;
+    srv->st.bytes_total = req->content_length;
+    srv->st.speed_bps = 0;
+    srv->st.ui_gen++;
+    pthread_mutex_unlock(&srv->lock);
+
     char buf[SD_IOBUF];
     uint64_t done = 0;
     int ok = 1;
+    uint64_t last_update_ms = 0, last_bytes = 0;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    last_update_ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000);
     while (done < req->content_length) {
         size_t want = req->content_length - done;
         if (want > sizeof(buf)) want = sizeof(buf);
@@ -1024,16 +1150,38 @@ static void handle_upload(sd_srv_t *srv, const http_req_t *req, int fd)
         if (n <= 0) { ok = 0; break; }
         if (write_all(out, buf, (size_t)n) < 0) { ok = 0; break; }
         done += (uint64_t)n;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        uint64_t now_ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000);
+        if (now_ms - last_update_ms >= 150) {
+            pthread_mutex_lock(&srv->lock);
+            srv->st.bytes_done = done;
+            uint64_t delta = done >= last_bytes ? (done - last_bytes) : 0;
+            srv->st.speed_bps = delta * 1000 / (now_ms - last_update_ms);
+            srv->st.ui_gen++;
+            pthread_mutex_unlock(&srv->lock);
+            last_bytes = done;
+            last_update_ms = now_ms;
+        }
     }
     fsync(out);
     close(out);
     if (!ok) {
         unlink(part);
+        pthread_mutex_lock(&srv->lock);
+        srv->st.mode = SD_MODE_READY;
+        srv->st.speed_bps = 0;
+        srv->st.ui_gen++;
+        pthread_mutex_unlock(&srv->lock);
         send_json(fd, 500, "{\"error\":\"read_failed\"}");
         return;
     }
     if (rename(part, dst) < 0) {
         unlink(part);
+        pthread_mutex_lock(&srv->lock);
+        srv->st.mode = SD_MODE_READY;
+        srv->st.speed_bps = 0;
+        srv->st.ui_gen++;
+        pthread_mutex_unlock(&srv->lock);
         send_json(fd, 500, "{\"error\":\"rename_failed\"}");
         return;
     }
@@ -1044,6 +1192,8 @@ static void handle_upload(sd_srv_t *srv, const http_req_t *req, int fd)
     int n = snprintf(body, sizeof(body), "{\"ok\":true,\"size\":%llu}",
                      (unsigned long long)done);
     pthread_mutex_lock(&srv->lock);
+    srv->st.bytes_done = done;
+    srv->st.speed_bps = 0;
     srv->st.mode = SD_MODE_DONE;
     srv->st.ui_gen++;
     pthread_mutex_unlock(&srv->lock);
@@ -1275,6 +1425,7 @@ static void handle_files_move_batch(sd_srv_t *srv, const http_req_t *req, int fd
 typedef struct {
     sd_srv_t *srv;
     uint64_t last_update_ms;
+    uint64_t last_bytes;
 } dl_zip_prog_ctx_t;
 
 static void dl_zip_prog_cb(void *ctx, uint64_t done, uint64_t total)
@@ -1290,8 +1441,9 @@ static void dl_zip_prog_cb(void *ctx, uint64_t done, uint64_t total)
     srv->st.bytes_done = done;
     srv->st.bytes_total = total;
     if (now_ms - c->last_update_ms >= 150) {
-        uint64_t delta = done - srv->st.bytes_done;
+        uint64_t delta = done >= c->last_bytes ? (done - c->last_bytes) : 0;
         srv->st.speed_bps = delta * 1000 / (now_ms - c->last_update_ms);
+        c->last_bytes = done;
         c->last_update_ms = now_ms;
     }
     srv->st.ui_gen++;
@@ -1361,6 +1513,7 @@ static void handle_files_download(sd_srv_t *srv, const http_req_t *req, int fd)
     ssize_t r;
     uint64_t bytes_done = 0;
     uint64_t last_update_ms = 0;
+    uint64_t last_bytes = 0;
     int ok = 1;
     
     struct timespec ts;
@@ -1379,10 +1532,11 @@ static void handle_files_download(sd_srv_t *srv, const http_req_t *req, int fd)
         if (now_ms - last_update_ms >= 150) {
             pthread_mutex_lock(&srv->lock);
             srv->st.bytes_done = bytes_done;
-            uint64_t delta = bytes_done - srv->st.bytes_done;
+            uint64_t delta = bytes_done >= last_bytes ? (bytes_done - last_bytes) : 0;
             srv->st.speed_bps = delta * 1000 / (now_ms - last_update_ms);
             srv->st.ui_gen++;
             pthread_mutex_unlock(&srv->lock);
+            last_bytes = bytes_done;
             last_update_ms = now_ms;
         }
     }
@@ -1459,7 +1613,7 @@ static void handle_files_download_zip(sd_srv_t *srv, const http_req_t *req, int 
     srv->st.ui_gen++;
     pthread_mutex_unlock(&srv->lock);
     
-    dl_zip_prog_ctx_t prog_ctx = { .srv = srv, .last_update_ms = 0 };
+    dl_zip_prog_ctx_t prog_ctx = { .srv = srv, .last_update_ms = 0, .last_bytes = 0 };
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     prog_ctx.last_update_ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000);
@@ -1502,25 +1656,15 @@ static int json_find_bool(const char *json, const char *key, int *out)
 static void handle_settings_post(sd_srv_t *srv, const http_req_t *req, int fd)
 {
     char body[2048];
-    size_t o = 0;
-    char buf[SD_IOBUF];
-    uint64_t remaining = req->content_length;
-    while (o < sizeof(body) - 1 && remaining > 0) {
-        size_t want = remaining;
-        if (want > sizeof(buf)) want = sizeof(buf);
-        ssize_t n = read(fd, buf, want);
-        if (n <= 0) break;
-        memcpy(body + o, buf, (size_t)n);
-        o += (size_t)n;
-        remaining -= (uint64_t)n;
-    }
-    body[o] = '\0';
+    read_body(fd, req, body, sizeof(body));
 
     char val[128];
     int bval = 0;
     pthread_mutex_lock(&srv->lock);
     if (json_find_str(body, "theme", val, sizeof(val)))
         srv->st.theme = !strcmp(val, "joy") ? SD_THEME_JOY : SD_THEME_GLACIER;
+    if (json_find_str(body, "ui_style", val, sizeof(val)))
+        srv->st.ui_style = !strcmp(val, "frost") ? SD_UI_FROST : SD_UI_CLASSIC;
     if (json_find_bool(body, "exp_register", &bval))
         srv->st.exp_register = bval;
     if (json_find_str(body, "update_repo", val, sizeof(val)) && val[0] &&
@@ -1625,9 +1769,57 @@ static void handle_self_update(sd_srv_t *srv, const http_req_t *req, int fd)
         if (res.ok && res.install_path[0]) {
             char prev_dst[600];
             snprintf(prev_dst, sizeof(prev_dst), "%s/snowdrop.prev", res.install_path);
-            rename(prev_stage, prev_dst);
+            if (rename(prev_stage, prev_dst) != 0) {
+                /* Cross-device fallback: copy bytes then remove the staged file. */
+                int sfd = open(prev_stage, O_RDONLY);
+                int dfd = open(prev_dst, O_WRONLY | O_CREAT | O_TRUNC, 0755);
+                if (sfd >= 0 && dfd >= 0) {
+                    ssize_t r;
+                    while ((r = read(sfd, buf, sizeof(buf))) > 0) {
+                        if (write_all(dfd, buf, (size_t)r) < 0) break;
+                    }
+                    fsync(dfd);
+                }
+                if (dfd >= 0) close(dfd);
+                if (sfd >= 0) close(sfd);
+                unlink(prev_stage);
+            }
         } else {
             unlink(prev_stage);
+        }
+    }
+
+    if (os_is_diskos() && res.ok && res.install_path[0]) {
+        /* Seamless self-update when SnowDrop was bootstrapped on diskOS NAND. */
+        const char *dapps = os_get_diskos_apps_dir();
+        char cur[600], newp[600], src[700];
+        snprintf(cur, sizeof(cur), "%s/snowdrop/snowdrop", dapps);
+        snprintf(newp, sizeof(newp), "%s/snowdrop/snowdrop.new", dapps);
+        snprintf(src, sizeof(src), "%s/snowdrop", res.install_path);
+        struct stat st;
+        if (stat(cur, &st) == 0 && S_ISREG(st.st_mode)) {
+            int sfd = open(src, O_RDONLY);
+            int dfd = open(newp, O_WRONLY | O_CREAT | O_TRUNC, 0755);
+            if (sfd >= 0 && dfd >= 0) {
+                ssize_t r;
+                int copy_ok = 1;
+                while ((r = read(sfd, buf, sizeof(buf))) > 0) {
+                    if (write_all(dfd, buf, (size_t)r) < 0) { copy_ok = 0; break; }
+                }
+                if (r < 0) copy_ok = 0;
+                if (copy_ok)
+                    fsync(dfd);
+                close(dfd);
+                close(sfd);
+                if (copy_ok)
+                    rename(newp, cur);
+                else
+                    unlink(newp);
+            } else {
+                if (dfd >= 0) close(dfd);
+                if (sfd >= 0) close(sfd);
+                unlink(newp);
+            }
         }
     }
 
@@ -1734,6 +1926,8 @@ static void handle_client(sd_srv_t *srv, int fd)
         handle_settings_post(srv, &req, fd);
     } else if (!strcmp(req.method, "POST") && !strcmp(req.path, "/api/self-update")) {
         handle_self_update(srv, &req, fd);
+    } else if (!strcmp(req.method, "GET") && !strcmp(req.path, "/api/dirs")) {
+        handle_dirs(srv, fd);
     } else if (!strcmp(req.method, "GET") && !strcmp(req.path, "/api/files")) {
         handle_files(srv, &req, fd);
     } else if (!strcmp(req.method, "POST") && !strcmp(req.path, "/api/upload")) {

@@ -1,4 +1,5 @@
 #include "zip_installer.h"
+#include "wifi_mgr.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -1006,7 +1007,11 @@ static int register_experimental(const char *registry_path, const char *folder,
     (void)chmod(final_exec, 0755);
     snprintf(res->install_path, sizeof(res->install_path), "%s", dest_dir);
 
-    if (experimental_register != 0) {
+    if (os_is_diskos()) {
+        /* diskOS: write managed app.conf; skip the StockOS registry. */
+        if (diskos_sync_app_conf(res->folder_name, name, final_exec) != 0)
+            fprintf(stderr, "diskos: failed to sync app.conf for %s\n", res->folder_name);
+    } else if (experimental_register != 0) {
         if (register_experimental(registry_path, res->folder_name, name, executable) != 0) {
             rm_rf(dest_dir);
             zip_cleanup_tmp(sd_root);
@@ -1160,4 +1165,159 @@ int zip_read_meta(const char *app_dir, zip_app_meta_t *out)
             snprintf(out->source, sizeof(out->source), "local");
     }
     return 0;
+}
+
+/* --- diskOS Hybrid Bridge: managed app.conf --- */
+
+static int folder_is_safe(const char *folder)
+{
+    if (!folder || !folder[0])
+        return 0;
+    if (strcmp(folder, ".") == 0 || strcmp(folder, "..") == 0)
+        return 0;
+    if (folder[0] == '.')
+        return 0;
+    if (strchr(folder, '/') != NULL)
+        return 0;
+    if (strstr(folder, "..") != NULL)
+        return 0;
+    return 1;
+}
+
+int diskos_sync_app_conf(const char *folder, const char *display_name, const char *exec_abs_path)
+{
+    if (!folder_is_safe(folder))
+        return -1;
+    if (!exec_abs_path || exec_abs_path[0] != '/' ||
+        strchr(exec_abs_path, '\r') || strchr(exec_abs_path, '\n'))
+        return -1;
+
+    const char *apps_dir = os_get_diskos_apps_dir();
+    char dir[1024], conf[1100], tmp[1100];
+    snprintf(dir, sizeof(dir), "%s/%s", apps_dir, folder);
+    if (mkdir_p(apps_dir, 0755) != 0)
+        return -1;
+    if (mkdir_p(dir, 0755) != 0)
+        return -1;
+    snprintf(conf, sizeof(conf), "%s/app.conf", dir);
+    snprintf(tmp, sizeof(tmp), "%s/app.conf.tmp", dir);
+
+    /* Never clobber a user-created manual app.conf. */
+    struct stat st;
+    if (stat(conf, &st) == 0 && S_ISREG(st.st_mode)) {
+        char buf[4096];
+        if (read_small_file(conf, buf, sizeof(buf)) == 0 &&
+            strstr(buf, DISKOS_MANAGED_MARKER) == NULL)
+            return 0;
+    }
+
+    char name[256];
+    size_t j = 0;
+    if (display_name) {
+        for (const char *p = display_name; *p && j + 1 < sizeof(name); p++) {
+            if (*p != '\r' && *p != '\n')
+                name[j++] = *p;
+        }
+    }
+    name[j] = '\0';
+    if (!name[0])
+        snprintf(name, sizeof(name), "%s", folder);
+
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0)
+        return -1;
+    char body[1024];
+    int n = snprintf(body, sizeof(body), "%s\nname=%s\nexec=%s\n",
+                     DISKOS_MANAGED_MARKER, name, exec_abs_path);
+    int rc = (n > 0 && (size_t)n < sizeof(body)) ? write_all(fd, body, (size_t)n) : -1;
+    if (rc == 0) fsync(fd);
+    close(fd);
+    if (rc != 0) {
+        unlink(tmp);
+        return -1;
+    }
+    if (rename(tmp, conf) != 0) {
+        unlink(tmp);
+        return -1;
+    }
+    return 0;
+}
+
+int diskos_remove_app_conf(const char *folder)
+{
+    if (!folder_is_safe(folder) || strcasecmp(folder, "snowdrop") == 0)
+        return -1;
+
+    const char *apps_dir = os_get_diskos_apps_dir();
+    char dir[1024], conf[1100];
+    snprintf(dir, sizeof(dir), "%s/%s", apps_dir, folder);
+    snprintf(conf, sizeof(conf), "%s/app.conf", dir);
+
+    char buf[4096];
+    if (read_small_file(conf, buf, sizeof(buf)) != 0)
+        return 0; /* not present */
+    if (strstr(buf, DISKOS_MANAGED_MARKER) == NULL)
+        return 0; /* user-managed, leave alone */
+    unlink(conf);
+    rmdir(dir);
+    return 0;
+}
+
+int diskos_sync_existing_apps(const char *sd_root)
+{
+    if (!os_is_diskos())
+        return 0;
+    if (!sd_root || !sd_root[0])
+        return 0;
+
+    const char *apps_dir = os_get_diskos_apps_dir();
+    int count = 0;
+    DIR *d = opendir(apps_dir);
+    if (d) {
+        struct dirent *de;
+        while ((de = readdir(d)) != NULL) {
+            if (de->d_name[0] == '.')
+                continue;
+            count++;
+        }
+        closedir(d);
+    }
+
+    char sd_apps[700];
+    snprintf(sd_apps, sizeof(sd_apps), "%s/apps", sd_root);
+    d = opendir(sd_apps);
+    if (!d)
+        return 0;
+
+    int synced = 0;
+    struct dirent *de;
+    while ((de = readdir(d)) != NULL) {
+        if (de->d_name[0] == '.')
+            continue;
+        if (!folder_is_safe(de->d_name))
+            continue;
+        char app_dir[900], conf[1100];
+        snprintf(app_dir, sizeof(app_dir), "%s/%s", sd_apps, de->d_name);
+        struct stat st;
+        if (stat(app_dir, &st) != 0 || !S_ISDIR(st.st_mode))
+            continue;
+        snprintf(conf, sizeof(conf), "%s/%s/app.conf", apps_dir, de->d_name);
+        if (stat(conf, &st) == 0 && S_ISREG(st.st_mode))
+            continue;
+        zip_app_meta_t meta;
+        if (zip_read_meta(app_dir, &meta) != 0 || !meta.exists)
+            continue;
+        if (!meta.executable[0])
+            continue;
+        if (count >= DISKOS_MAX_APPS)
+            break;
+        char exec_abs[1000];
+        snprintf(exec_abs, sizeof(exec_abs), "%s/%s", app_dir, meta.executable);
+        if (diskos_sync_app_conf(de->d_name, meta.name, exec_abs) == 0) {
+            count++;
+            synced++;
+        }
+    }
+    closedir(d);
+    return synced;
 }

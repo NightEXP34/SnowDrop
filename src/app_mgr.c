@@ -81,7 +81,7 @@ void app_mgr_refresh_store(const char *sd_root, sd_ui_state_t *ui)
     char path[512];
     if (!ui) return;
 
-    ui->store_count = 2;
+    ui->store_count = 3;
 
     sd_store_item_t *a = &ui->store_items[0];
     sd_str_copy(a->name, sizeof(a->name), "SSH Applet");
@@ -105,6 +105,17 @@ void app_mgr_refresh_store(const char *sd_root, sd_ui_state_t *ui)
     b->verified = 1;
     b->on_disc = 0;
 
+    sd_store_item_t *c = &ui->store_items[2];
+    sd_str_copy(c->name, sizeof(c->name), "SnowBoy");
+    sd_str_copy(c->author, sizeof(c->author), "NightEXP34");
+    sd_str_copy(c->version, sizeof(c->version), "v0.1.1");
+    sd_str_copy(c->repo, sizeof(c->repo), "NightEXP34/SnowBoy");
+    sd_str_copy(c->url, sizeof(c->url),
+                "https://github.com/NightEXP34/SnowBoy/releases/download/v0.1.1/SnowBoy-v0.1.1.zip");
+    c->icon_kind = 2;
+    c->verified = 1;
+    c->on_disc = 0;
+
     if (sd_root) {
         sd_path_join(path, sizeof(path), sd_root, SD_APP_DIR_NAME "/disc-ssh/app.json");
         if (sd_path_exists(path)) a->on_disc = 1;
@@ -114,6 +125,8 @@ void app_mgr_refresh_store(const char *sd_root, sd_ui_state_t *ui)
         }
         sd_path_join(path, sizeof(path), sd_root, SD_APP_DIR_NAME "/disctransfer/app.json");
         if (sd_path_exists(path)) b->on_disc = 1;
+        sd_path_join(path, sizeof(path), sd_root, SD_APP_DIR_NAME "/snowboy/app.json");
+        if (sd_path_exists(path)) c->on_disc = 1;
     }
 
     ui->store_on_disc[0] = a->on_disc;
@@ -140,6 +153,9 @@ void app_mgr_resolve_repo(const char *folder, char *repo_out, size_t rcap,
         sd_str_copy(src_out, scap, "verified");
     } else if (strcasecmp(folder, "disctransfer") == 0) {
         sd_str_copy(repo_out, rcap, "JackLiu56/DiscTransfer");
+        sd_str_copy(src_out, scap, "verified");
+    } else if (strcasecmp(folder, "snowboy") == 0) {
+        sd_str_copy(repo_out, rcap, "NightEXP34/SnowBoy");
         sd_str_copy(src_out, scap, "verified");
     }
 }
@@ -298,7 +314,10 @@ int app_mgr_remove_app(const char *sd_root, const char *folder)
     snprintf(path + base, sizeof(path) - base, "%s", folder);
 
     if (!sd_is_dir(path)) return -1;
-    return sd_rm_rf(path);
+    if (sd_rm_rf(path) != 0) return -1;
+    if (os_is_diskos())
+        diskos_remove_app_conf(folder);
+    return 0;
 }
 
 /* ------------------------------------------------------------------ */

@@ -12,6 +12,64 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+/* --- diskOS Hybrid Bridge runtime OS detection --- */
+
+#define DISKOS_DEFAULT_APPS_DIR "/usr/data/apps"
+#define DISKOS_READY_FILE       "/tmp/.diskos_ready"
+#define DISKOS_BOOT_SELECT      "/tmp/.diskos_boot_select"
+
+static int g_diskos_override = -1;
+static char g_diskos_apps_dir[256] = DISKOS_DEFAULT_APPS_DIR;
+
+void os_set_diskos_override(int mode)
+{
+    g_diskos_override = mode;
+}
+
+void os_set_diskos_apps_dir(const char *dir)
+{
+    if (!dir || !dir[0]) {
+        snprintf(g_diskos_apps_dir, sizeof(g_diskos_apps_dir), "%s",
+                 DISKOS_DEFAULT_APPS_DIR);
+        return;
+    }
+    snprintf(g_diskos_apps_dir, sizeof(g_diskos_apps_dir), "%s", dir);
+}
+
+const char *os_get_diskos_apps_dir(void)
+{
+    return g_diskos_apps_dir;
+}
+
+int os_is_diskos(void)
+{
+    if (g_diskos_override == 0 || g_diskos_override == 1)
+        return g_diskos_override;
+
+    struct stat st;
+    if (stat(DISKOS_READY_FILE, &st) != 0 || !S_ISREG(st.st_mode))
+        return 0;
+
+    /* diskOS v1.3+ writes the selected OS; v1.2.x has no such file and
+     * relies on /tmp/.diskos_ready alone. */
+    if (stat(DISKOS_BOOT_SELECT, &st) == 0 && S_ISREG(st.st_mode)) {
+        FILE *f = fopen(DISKOS_BOOT_SELECT, "r");
+        if (!f)
+            return 0;
+        char line[64];
+        size_t n = fread(line, 1, sizeof(line) - 1, f);
+        fclose(f);
+        line[n] = '\0';
+        /* Trim trailing \r\n and spaces. */
+        while (n > 0 && (line[n - 1] == '\r' || line[n - 1] == '\n' ||
+                         line[n - 1] == ' ' || line[n - 1] == '\t'))
+            line[--n] = '\0';
+        if (strcmp(line, "diskos") != 0)
+            return 0;
+    }
+    return 1;
+}
+
 int wifi_get_ip(char *out, size_t cap)
 {
     struct ifaddrs *ifas = NULL;
@@ -66,6 +124,11 @@ int wifi_ensure_up(void)
     char ip[64];
     if (wifi_get_ip(ip, sizeof(ip)) == 0)
         return 0;
+    if (os_is_diskos()) {
+        /* diskOS manages Wi-Fi itself; never touch rfkill/ifconfig/wpa_supplicant. */
+        if (system("pidof wpa_supplicant >/dev/null 2>&1") == 0)
+            return 0;
+    }
     system("rfkill unblock wifi 2>/dev/null");
     system("ifconfig wlan0 up 2>/dev/null");
     if (system("pidof wpa_supplicant >/dev/null 2>&1") != 0) {

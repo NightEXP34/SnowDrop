@@ -4,12 +4,17 @@
 
 #include <stdint.h>
 
-#define SNOWDROP_VERSION "0.1.1"
+#define SNOWDROP_VERSION "0.1.2"
 
 typedef enum {
     SD_THEME_GLACIER = 0,
     SD_THEME_JOY = 1
 } sd_theme_t;
+
+typedef enum {
+    SD_UI_CLASSIC = 0,
+    SD_UI_FROST = 1
+} sd_ui_style_t;
 
 typedef enum {
     SD_MODE_READY = 0,
@@ -37,6 +42,7 @@ typedef struct {
     char last_event[96];
     uint32_t ui_gen;
     sd_theme_t theme;
+    sd_ui_style_t ui_style;
     int exp_register;
     char update_repo[96];
     char version[16];
@@ -53,7 +59,10 @@ int sd_srv_port(const sd_srv_t *srv);
 int sd_srv_run(sd_srv_t *srv);
 void sd_srv_stop(sd_srv_t *srv);
 void sd_srv_set_theme(sd_srv_t *srv, sd_theme_t theme);
+void sd_srv_set_ui_style(sd_srv_t *srv, sd_ui_style_t style);
 void sd_srv_set_exp_register(sd_srv_t *srv, int enabled);
+void sd_srv_set_ip(sd_srv_t *srv, const char *ip);
+void sd_srv_set_battery(sd_srv_t *srv, int pct, int is_charging);
 /* Sets the session PIN. NULL or empty leaves the auto-generated PIN in place. */
 void sd_srv_set_pin(sd_srv_t *srv, const char *pin);
 void sd_srv_destroy(sd_srv_t *srv);

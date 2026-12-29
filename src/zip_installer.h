@@ -44,4 +44,18 @@ int zip_write_meta(const char *app_dir, const char *repo, const char *tag, const
 /* Reads app.json and .snowdrop-meta.json from <app_dir> into out. */
 int zip_read_meta(const char *app_dir, zip_app_meta_t *out);
 
+/* diskOS Hybrid Bridge: managed app.conf support. */
+#define DISKOS_MANAGED_MARKER "# managed-by: snowdrop"
+#define DISKOS_MAX_APPS 24
+
+/* Writes <apps_dir>/<folder>/app.conf atomically. Never clobbers an
+ * existing unmanaged app.conf. Returns 0 on success or when left untouched. */
+int diskos_sync_app_conf(const char *folder, const char *display_name, const char *exec_abs_path);
+
+/* Removes <apps_dir>/<folder>/app.conf only when it is snowdrop-managed. */
+int diskos_remove_app_conf(const char *folder);
+
+/* Syncs app.conf for existing SD apps missing one. Returns count synced. */
+int diskos_sync_existing_apps(const char *sd_root);
+
 #endif /* ZIP_INSTALLER_H */

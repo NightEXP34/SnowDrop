@@ -10,6 +10,7 @@ Newer releases that appear after the audited tag are shown as **NEW · UNAUDITED
 |---|---|---|---|---|---|
 | SSH Applet | [linuxct/snowsky-disc-ssh-applet](https://github.com/linuxct/snowsky-disc-ssh-applet) | `v0.2.0` | `101aa41c` | Key-only Ed25519 SSH (password auth compiled out); no telemetry; no runtime firmware writes; atomic install under `/usr/data/disc-ssh/`. | Opens a root shell on port 2222 across all interfaces. |
 | DiscTransfer | [JackLiu56/DiscTransfer](https://github.com/JackLiu56/DiscTransfer) | `V0.2.2` | `e12fb229` | No telemetry or HTTP; SFTP on port 2222 binds only to `wlan0`; random/bcrypt auth; strict `os.Root` + `Lstat` path jail under `/tmp/sdcard`; clean Wi-Fi teardown. | Ephemeral host key per session. |
+| SnowBoy | [NightEXP34/SnowBoy](https://github.com/NightEXP34/SnowBoy) | `v0.1.1` | `3031112a` | Offline GB/GBC/GBA emulator (`gambatte` + `gpsp`, GPLv2); zero network sockets or telemetry; writes only SRAM, save states, thumbnails (`.th`), and `snowboy.cfg` inside `/ROMs/`. | Pause music before launching on diskOS to avoid ALSA contention with `mq_player`. |
 
 ## Built a Disc App?
 
